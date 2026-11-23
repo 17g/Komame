@@ -179,5 +179,8 @@ npx tsx scripts/comprehensive-test.ts
 - [API 仕様書](for_agent/04_api_specifications.md)
 - [UI/UX & デザインシステム設計書](for_agent/05_ui_ux_and_design_system.md)
 - [開発・運用・検証ガイド](for_agent/06_operation_and_testing_guide.md)
+- [本番環境・開発環境 構築および運用手順書](docs/environment_setup_guide.md)
+- [本番環境アップデート手順書 (Phase 12〜15 適用)](docs/production_update_guide_phase12_15.md)
+- [本番環境アップデート手順書 (Phase 16〜17 適用)](docs/production_update_guide_phase16_17.md)
 - [開発・運用ガードレール (問題解決 & ミス防止)](for_agent/guardrails.md)
 - [変更履歴](AICHANGELOG.md)
