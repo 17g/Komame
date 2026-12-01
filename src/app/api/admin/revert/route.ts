@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { getTenantDb } from "@/db";
-import { eq, gte, and, desc, isNull, sql } from "drizzle-orm";
+import { eq, gte, and, asc, desc, isNull, sql } from "drizzle-orm";
 import { logger } from "@/lib/logger";
 
 type TenantTx = Parameters<Parameters<ReturnType<typeof getTenantDb>["db"]["transaction"]>[0]>[0];
@@ -176,7 +176,8 @@ export async function POST(req: NextRequest) {
             eq(schema.auditLogs.action, "UPDATE"),
             eq(schema.auditLogs.entityType, "transaction")
           )
-        );
+        )
+        .orderBy(asc(schema.auditLogs.createdAt));
 
       const settledExistingTxMap = new Map<string, { balanceDeducted: boolean }>();
       for (const log of recentTxUpdateLogs) {

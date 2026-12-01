@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getCurrentSession } from "@/lib/auth";
 import { getTenantDb } from "@/db";
 import { isValidIsoDateString } from "@/lib/goal-helpers";
+import { resolveTransactionWithdrawalDate } from "@/lib/credit-card-helpers";
 import { logger } from "@/lib/logger";
 
 class SettleHttpError extends Error {
@@ -88,18 +89,36 @@ export async function POST(req: NextRequest) {
       if (paymentMethodId) {
         conditions.push(eq(schema.transactions.paymentMethodId, paymentMethodId));
       }
-      if (scheduledWithdrawalDate) {
-        conditions.push(eq(schema.transactions.scheduledWithdrawalDate, scheduledWithdrawalDate));
-      }
       if (transactionIds.length > 0) {
         conditions.push(inArray(schema.transactions.id, transactionIds));
       }
 
-      const targets = await tx
+      const candidateTargets = await tx
         .select()
         .from(schema.transactions)
         .where(and(...conditions))
         .orderBy(asc(schema.transactions.scheduledWithdrawalDate), asc(schema.transactions.date));
+
+      // scheduledWithdrawalDate 指定時は、DB未設定 (NULL) の古い明細も含めフォールバック算出日と突合する
+      const targets = scheduledWithdrawalDate
+        ? candidateTargets.filter((txRecord) => {
+            if (txRecord.scheduledWithdrawalDate === scheduledWithdrawalDate) {
+              return true;
+            }
+            const pm = txRecord.paymentMethodId ? pmMap.get(txRecord.paymentMethodId) ?? null : null;
+            if (!pm) return false;
+            return (
+              resolveTransactionWithdrawalDate(
+                { date: txRecord.date, scheduledWithdrawalDate: txRecord.scheduledWithdrawalDate ?? undefined },
+                {
+                  closingDay: pm.closingDay ?? undefined,
+                  withdrawalDay: pm.withdrawalDay ?? undefined,
+                  withdrawalMonthOffset: pm.withdrawalMonthOffset ?? undefined,
+                }
+              ) === scheduledWithdrawalDate
+            );
+          })
+        : candidateTargets;
 
       if (targets.length === 0) {
         throw new SettleHttpError(400, "精算対象の未精算明細が見つかりません。");

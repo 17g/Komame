@@ -2,6 +2,36 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【全体レビュー (/review)】Phase 18〜20 仕様整合性点検・エッジケース改修・全テストスイート検証
+
+### 1. 概要
+`/review` スキルに基づき、`for_agent/` 配下の全仕様書（00〜06・ガードレール）と Phase 18〜20（クレジットカード月毎引き落とし予定・累積残高過不足チェック、口座・ウォレット別出納通帳ビュー、クレジットカード引き落とし自動/手動確定精算）を含む実装コード全体の突合・エッジケース点検・仕様書最新化・フルビルド・全単体テスト（14本）・ローカル DB＆開発サーバー上での総合 E2E テスト（全19カテゴリ）を実施した。
+
+### 2. 変更内容 (Before / After)
+1. **クレジットカード手動精算 API の `scheduledWithdrawalDate` 未設定明細フォールバック突合 (`src/app/api/transactions/settle/route.ts`)**:
+   - Before: `scheduledWithdrawalDate` 指定時に DB カラムの完全一致（`eq(schema.transactions.scheduledWithdrawalDate, scheduledWithdrawalDate)`）のみを条件としており、DB上で `scheduled_withdrawal_date` が `NULL` でダッシュボード側が `resolveTransactionWithdrawalDate` によりフォールバック算出して表示した未精算明細が精算対象から漏れる可能性があった。
+   - After: `resolveTransactionWithdrawalDate()` を用いて、DB上で `scheduled_withdrawal_date` が未設定の未精算明細もカードの締め日・引き落とし日・月オフセットによるフォールバック算出日と突合して確実に抽出・精算するよう改修した。
+2. **24時間リバート時の精算監査ログ時系列走査の明示化 (`src/app/api/admin/revert/route.ts`)**:
+   - Before: チェックポイント以降に精算（`isSettled: false -> true`）された既存明細を検出する `audit_logs` クエリに `orderBy` が未指定だった。
+   - After: `orderBy(asc(schema.auditLogs.createdAt))` を明示し、同一明細に複数更新ログが存在するエッジケースでも時系列順で最新の精算メタデータ（`balanceDeducted`）が確定するよう安全化した。
+3. **仕様書正本・ガードレールの最新化 (`for_agent/`)**:
+   - `for_agent/00_system_overview.md`: 第2章「システムの主要機能」へクレジットカード月毎引き落とし予定・累積残高過不足チェックおよび自動/手動確定精算機能を同期反映し、改訂履歴を追記。
+   - `for_agent/04_api_specifications.md`: 第3章 `3.6 POST /api/transactions/settle` に `scheduledWithdrawalDate` 未設定明細のフォールバック算出日突合仕様を追記し、第11章 `11.2 action: "sync"` 本文へ引き落とし予定日到来済みクレカ支出明細の自動精算仕様を同期反映、改訂履歴を追記。
+   - `for_agent/05_ui_ux_and_design_system.md`: 第5章に「4. 手動引き落とし確定（精算確定）UI & 確認モーダル」を追記し、改訂履歴を追記。
+   - `for_agent/guardrails.md`: 第3章 3.5 にクレカ手動精算（`deductBalance: false`）のリバート時残高保護・監査ログ時系列走査および `scheduledWithdrawalDate` 未設定明細のフォールバック突合ガードレールを追記し、改訂履歴を追記。
+
+### 3. 変更理由
+- ダッシュボード表示と手動確定精算 API の対象明細抽出条件を完全に一致させ、レガシーデータ（`scheduled_withdrawal_date IS NULL`）での取りこぼしおよびリバート時の順序依存エッジケースを防止するため。
+- Phase 18〜20 の全実装内容と `for_agent/` 配下の仕様書・ガードレールを 100% 同期させ、回帰バグがないことを全テストスイートで客観的に確認するため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `src/app/api/transactions/settle/route.ts`, `src/app/api/admin/revert/route.ts`, `for_agent/00_system_overview.md`, `for_agent/04_api_specifications.md`, `for_agent/05_ui_ux_and_design_system.md`, `for_agent/guardrails.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全26ルート Standalone 本番ビルド成功）
+  - 全単体テスト 14本（`test-csv-unit`, `test-members-unit`, `test-auth-session-unit`, `test-rate-limit-csrf`, `test-categories-unit`, `test-unit-calculator`, `test-household-approval-unit`, `test-goals-unit`, `test-recurring-unit`, `test-payment-method-unit`, `test-sidebar-layout-unit`, `test-credit-card-schedule-unit`, `test-account-ledger-unit`, `test-security-unit`）: **14/14 PASS（0 failed）**
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）上での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): **全19カテゴリ完全合格（終了コード 0）**（検証後に新規起動した開発サーバーを停止済み）。
+
 ## [2026-12-02] 【Phase 19.4】口座・ウォレット別出納（通帳ビュー）単体テスト・総合テスト拡充・仕様書同期
 
 ### 1. 概要

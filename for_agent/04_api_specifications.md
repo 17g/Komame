@@ -263,7 +263,7 @@
   }
   ```
   - `paymentMethodId` または `transactionIds`（文字列配列）のいずれか必須。
-  - `scheduledWithdrawalDate`（任意・`YYYY-MM-DD`）指定時は該当引き落とし予定日の未精算明細のみを対象とし、省略時は対象カードの未精算明細すべてを対象とする。
+  - `scheduledWithdrawalDate`（任意・`YYYY-MM-DD`）指定時は該当引き落とし予定日の未精算明細のみを対象とし（DB上の `scheduled_withdrawal_date` が未設定の明細もカードの締め日・引き落とし日・月オフセットによるフォールバック算出日と突合して抽出）、省略時は対象カードの未精算明細すべてを対象とする。
   - `deductBalance`（任意・デフォルト `true`）: `true` で引き落とし元口座残高から減額（積立・投資先がある場合は未作成時のみ受入明細生成）、`false` で口座残高を変更せず `is_settled = true` のみ更新。
 - **処理**:
   - `db.transaction()` 内でチェックポイント作成・残高更新（`deductBalance === true` 時）・`is_settled = true` 更新・監査ログ記録（`afterDataJson.balanceDeducted` を記録）を原子的に実行。
@@ -748,8 +748,9 @@
        - `date`: 対象サイクルの支払予定日（またはクレカ利用サイクル開始日＝前支払日の翌日）
        - `recurringTemplateId`: `template.id`
   - **支払予定日到来時の自動口座残高精算ロジック**:
-    1. 定例テンプレート由来の未精算明細（`isSettled === false` かつ `deletedAt IS NULL` かつ `scheduledWithdrawalDate <= today`）のうち、クレジットカード以外の明細（口座振替・即時決済・積立投資支出・口座間振替）を抽出。
-    2. `db.transaction()` 内で対象明細を `isSettled = true` に更新するとともに、出金元口座からの減額および入金先口座（振替・積立投資時）への加算（＋積立受入明細生成）・チェックポイント・監査ログ記録を実行する。
+    1. 定例テンプレート由来の未精算明細（`isSettled === false` かつ `deletedAt IS NULL` かつ `scheduledWithdrawalDate <= today`）のうち、クレジットカード以外の明細（口座振替・即時決済・積立投資支出・口座間振替）を抽出し、自動精算を実行する。
+    2. クレジットカード支出の未精算明細（通常登録・定例支払い共通、`type === "expense"` かつ `isSettled === false` かつ `deletedAt IS NULL` かつ `scheduledWithdrawalDate <= today`）についても同様に抽出し、自動精算を実行する（`isDueForCreditCardAutoSettlement` 判定）。
+    3. `db.transaction()` 内で対象明細を `isSettled = true` に更新するとともに、出金元口座からの減額および入金先口座（振替・積立投資時）への加算（既存連動受入明細がない場合のみ受入明細生成）・チェックポイント・監査ログ記録（`afterDataJson.balanceDeducted` 記録）を実行する。
 - **モード 3: 支払い予定明細の手動確定精算 (`action: "settle"`)**
   - **リクエストボディ**: `{ "action": "settle", "transactionId": "tx_xxx" }`
   - **処理**: 指定された未精算（`isSettled === false`）明細を支払日到来前であっても即座に `isSettled = true` に確定し、口座残高への減額・移動および監査ログ記録をトランザクション内で実行する。なお積立投資先（`toAccountId`）が設定された支出明細については、既に連動受入明細（`parentTransactionId === tx.id`）が存在する場合は受入口座への二重加算をスキップする。
@@ -785,6 +786,7 @@
 ---
 
 ## 改訂履歴
+- **2026-12-02**: 全体レビューに伴い、第3章 `3.6 POST /api/transactions/settle` に `scheduledWithdrawalDate` 未設定明細のフォールバック算出日突合仕様を追記し、第11章 `11.2 action: "sync"` 本文へ引き落とし予定日到来済みクレジットカード支出明細の自動口座残高精算仕様を同期反映。
 - **2026-12-02**: 第3章に `3.6 POST /api/transactions/settle`（クレジットカード引き落とし手動確定精算API：カード単位・引き落とし予定日単位・残高減額有無切替・監査ログ＆24時間リバート連動）を追記し、`/api/recurring-templates` 自動同期に引き落とし予定日到来済みクレカ支出明細の自動精算を追加。
 - **2026-12-02**: 第2章に `2.5 GET /api/accounts/ledger`（口座・ウォレット別出納・通帳ビュー取得API：紐付け決済手段＆資金フロー串刺し抽出、クレカ引き落とし日×カード／即時決済・収入・振替の同日×決済手段・フロー種別ごとの1行合計集約、個別明細内訳返却、現在残高起点逆算による差引残高および予定見込み残高算出）を追記。
 - **2026-11-21**: 決済手段種別の表示名称変更（「デビットカード」→「引落・デビットカード」）に伴い、`/api/accounts` の `type` 内部値維持（`debit_card` / `direct_debit`）および `/api/transactions` 即時決済表記を整合更新。

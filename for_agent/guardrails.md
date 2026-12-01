@@ -103,8 +103,10 @@
   - 積立投資先（`toAccountId`）を持つ未精算支出明細を精算する際は、先に連動受入明細（`parentTransactionId === txRecord.id`）の存在を確認し、未存在の場合にのみ受入口座残高への加算と受入明細の作成を行うこと。
 - **24時間リバート時の残高整合性 & テンプレート履歴再同期 (`api/admin/revert/route.ts`)**:
   - チェックポイント以降に作成された明細のうち既に論理削除済み（`deletedAt != null`）のレコードは削除時に残高ロールバック済みのため、リバート時の残高逆算から必ずスキップして二重返戻を防止すること。
-  - チェックポイント以前に作成され、チェックポイント以降に精算（`isSettled: false -> true`）された既存明細についても監査ログから対象を特定し、口座残高の逆算と `isSettled = false` への復元を行うこと。
+  - チェックポイント以前に作成され、チェックポイント以降に精算（`isSettled: false -> true`）された既存明細についても監査ログを時系列昇順（`createdAt ASC`）で走査して対象を特定し、`afterDataJson.balanceDeducted !== false` の場合のみ口座残高を逆算復元して `isSettled = false` へ戻すこと（`deductBalance: false` で残高変更なし精算された明細の誤増額を防止）。
   - リバートで定例支払い予定明細が物理削除された場合は、対象 `recurring_templates.last_generated_month` を残存明細の最新サイクル月（なければ `null`）へ再同期すること。
+- **クレジットカード手動精算時の `scheduledWithdrawalDate` 未設定明細フォールバック突合 (`api/transactions/settle/route.ts`)**:
+  - 月毎引き落とし予定行から `scheduledWithdrawalDate` 指定で手動精算を実行する際、DB上で `scheduled_withdrawal_date` が `NULL` の古い未精算明細もダッシュボード側と同じ `resolveTransactionWithdrawalDate()` によるフォールバック算出日と突合して取りこぼしを防止すること。
 
 ---
 
@@ -146,6 +148,7 @@
 
 ## 6. 改訂履歴
 
+- **2026-12-02**: 全体レビューに伴い第3章3.5に、クレジットカード手動精算（`deductBalance: false`）のリバート時残高保護・監査ログ時系列走査および `scheduledWithdrawalDate` 未設定明細のフォールバック突合ガードレールを追記。
 - **2026-11-20**: 全体レビューに伴い第3章3.5「定例支払い精算と 24時間リバート時の二重返戻・二重加算防止」ガードレールを追記。
 - **2026-11-20**: 第1章1.3を改訂し、ローカルの PostgreSQL（ポート 5532）および開発サーバー（ポート 3080）を起動しての動作検証を原則必須とするガードレールを追記。
 - **2026-11-18**: 第2章2.1に初期デモ管理者アカウント（`admin@komame.local`）のテスト環境（`NODE_ENV !== "production"`）限定有効化ガードレールを追記。
