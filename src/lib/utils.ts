@@ -26,10 +26,20 @@ export function calculateWithdrawalDate(
   withdrawalDay: number = 27, // 27日
   monthOffset: number = 1 // 1: 翌月, 2: 翌々月
 ): string {
-  const txDate = new Date(txDateStr);
-  const txYear = txDate.getFullYear();
-  const txMonth = txDate.getMonth(); // 0-indexed
-  const txDay = txDate.getDate();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(txDateStr.trim());
+  let txYear: number;
+  let txMonth: number; // 0-indexed
+  let txDay: number;
+  if (isoMatch) {
+    txYear = Number(isoMatch[1]);
+    txMonth = Number(isoMatch[2]) - 1;
+    txDay = Number(isoMatch[3]);
+  } else {
+    const txDate = new Date(txDateStr);
+    txYear = txDate.getFullYear();
+    txMonth = txDate.getMonth(); // 0-indexed
+    txDay = txDate.getDate();
+  }
 
   // 月末判定
   const lastDayOfTxMonth = new Date(txYear, txMonth + 1, 0).getDate();
@@ -50,7 +60,10 @@ export function calculateWithdrawalDate(
     withdrawalDay === 99 ? lastDayOfTargetMonth : Math.min(withdrawalDay, lastDayOfTargetMonth);
 
   const resDate = new Date(targetYear, targetMonth, effectiveWithdrawalDay);
-  return resDate.toISOString().split("T")[0];
+  const yyyy = String(resDate.getFullYear());
+  const mm = String(resDate.getMonth() + 1).padStart(2, "0");
+  const dd = String(resDate.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 // 金額・数値パラメータの境界値定数 (VULN-09)

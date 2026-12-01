@@ -2,6 +2,42 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 18.3】クレジットカード月毎スケジュール単体テスト追加・引き落とし日計算タイムゾーンバグ修正・仕様書同期
+
+### 1. 概要
+`Plan.md` Phase 18.3 に基づき、クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの単体テスト（`scripts/test-credit-card-schedule-unit.ts`）を新規作成するとともに、検証過程で検出された `calculateWithdrawalDate`（`src/lib/utils.ts`）の UTC/ローカルタイムゾーン変換による日付1日ずれバグを修正し、検証ガイド（`for_agent/06_operation_and_testing_guide.md`）および `Plan.md` を更新した。
+
+### 2. 変更内容 (Before / After)
+1. **クレジットカード月毎スケジュール単体テストの新規作成 (`scripts/test-credit-card-schedule-unit.ts`)**:
+   - Before: `src/lib/credit-card-helpers.ts` の純粋関数に対する専用単体テストスクリプトが未作成だった。
+   - After: 以下の 6 カテゴリ・全 31 アサーションを検証する `scripts/test-credit-card-schedule-unit.ts` を作成した。
+     - 複数月グルーピング・引き落とし予定日昇順ソート・精算済み/他種別/他カード明細の除外
+     - 累積残高ベースの3段階シグナル判定（全月 `sufficient`、直近月 `sufficient` → 2ヶ月目 `warning` → 3ヶ月目 `shortage`、直近月から `shortage`、各月不足額合計と全体不足額の一致、`evaluateFundingStatus` 境界値）
+     - 引き落とし元口座未設定時の世帯全体残高フォールバック集計
+     - 複数クレジットカードの独立判定および全体最悪シグナル（`overallSignal`）・全カード合算
+     - `scheduledWithdrawalDate` 未設定時の締め日・引き落とし日・月オフセットフォールバック算出
+     - `DashboardTab.tsx` が `summarizeAllCreditCards` および `monthlySchedules` を利用していることの静的コード検査
+2. **引き落とし予定日計算のタイムゾーンずれバグ修正 (`src/lib/utils.ts`)**:
+   - Before: `calculateWithdrawalDate()` が `new Date(txDateStr)` で日付文字列を解釈し、末尾で `resDate.toISOString().split("T")[0]` を返していたため、JST（UTC+9）環境下でローカル深夜0時が UTC 前日15時に変換され、算出日が 1日前にずれる（例: `2026-11-10` → `2026-11-09`）不具合があった。
+   - After: `YYYY-MM-DD` 文字列を年月日に直接パースし、算出結果もローカル暦の年月日（`getFullYear` / `getMonth` / `getDate`）でゼロ埋めフォーマットするよう修正し、タイムゾーンに依存せず正確な引き落とし予定日が返却されるようにした。
+3. **仕様書・進捗計画書の同期 (`for_agent/06_operation_and_testing_guide.md`, `Plan.md`)**:
+   - `for_agent/06_operation_and_testing_guide.md` の単体テスト一覧および改訂履歴に `test-credit-card-schedule-unit.ts` を追記した。
+   - `Plan.md` の Phase 18.3 および Phase 18 サマリーを完了（`[x]`）に更新した。
+
+### 3. 変更理由
+- クレジットカード月毎引き落とし予定額・累積残高ベース過不足判定の回帰テストを自動化し、`calculateWithdrawalDate` のタイムゾーン依存による日付ずれを根本解消するため。
+
+### 4. 影響範囲・検証結果
+- 新規作成・更新ファイル: `scripts/test-credit-card-schedule-unit.ts`（新規）, `src/lib/utils.ts`, `for_agent/06_operation_and_testing_guide.md`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsx scripts/test-credit-card-schedule-unit.ts`: 全テスト合格（終了コード 0）
+  - `npx tsx scripts/test-recurring-unit.ts`: 全テスト合格（終了コード 0）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`raw.unsafe` 使用 0件、終了コード 0）
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全25ルート Standalone 本番ビルド成功）
+  - ローカル PostgreSQL（5532）& 開発サーバー（3080）上での総合テスト (`npx tsx scripts/comprehensive-test.ts`): 全18カテゴリ完全合格・終了コード 0、ルートページ HTTP 200 応答確認（検証後に開発サーバー停止済み）
+  - ※実ブラウザ UI 確認（`chrome_devtools` MCP）はローカル環境で Chrome リモートデバッグ未起動（`DevToolsActivePort` ENOENT）のため未実施（Phase 18.2 実装時の実ブラウザ検証済み）。
+
 ## [2026-12-02] 【Phase 20】クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（案C）
 
 ### 1. 概要

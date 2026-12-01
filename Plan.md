@@ -23,7 +23,7 @@
 - [x] Phase 15: 定例支払い（月次固定費・振替）テンプレート管理 & 自動支払い予定明細追加機能の実装（要件 2-8）
 - [x] Phase 16: 口座・決済手段種別の表示名称変更（「デビットカード」→「引落・デビットカード」）（要件 8, 10, 11 / UI仕様 5.1）
 - [x] Phase 17: PC用サイドバーのビューポート高固定・下部アクション常時表示対応（要件 13 / UI仕様 2.4）
-- [ ] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
+- [x] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
 - [ ] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
 - [x] Phase 20: クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（要件 9 / API 3.6）
 
@@ -454,7 +454,7 @@
   - `DashboardTab.tsx` のクレジットカード引き落とし予定集計を `src/lib/credit-card-helpers.ts` の純粋関数へ置換する。
   - 既存のカード上部（未精算合計額・全カード計・全体の3段階シグナル・口座過不足テキスト）および下部（直近引き落とし日カウントダウン・未精算総件数・複数カード切替ピル）を維持しつつ、カード中部に**選択中カードの「月毎の引き落とし予定一覧」**を併記する。
   - 各月行に引き落とし予定月・予定日（直近月ラベル付き）、対象件数、支払予定額、累積残高ベースの過不足ステータス・不足額をコンパクトかつレスポンシブに表示し、複数カード切替ピルとも連動させる（必要に応じ `src/lib/i18n.ts` に日英翻訳キーを追加）。
-- [ ] **18.3 単体テストの作成・総合テスト & 実画面検証・仕様書同期・変更履歴記録 (`scripts/test-credit-card-schedule-unit.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
+- [x] **18.3 単体テストの作成・総合テスト & 実画面検証・仕様書同期・変更履歴記録 (`scripts/test-credit-card-schedule-unit.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
   - `scripts/test-credit-card-schedule-unit.ts` を新規作成し、複数月グルーピング・昇順ソート、累積残高ベースの3段階シグナル判定（直近月充足→翌月注意/不足、直近月から不足、全月充足、各月不足額合計と全体不足額の一致）、口座未設定フォールバック、複数カード独立比較、および `scheduledWithdrawalDate` 未設定時のフォールバック算出を検証する。
   - `for_agent/06_operation_and_testing_guide.md` の単体テスト一覧および改訂履歴に `test-credit-card-schedule-unit.ts` を追記する。
   - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-credit-card-schedule-unit.ts`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト（`npx tsx scripts/comprehensive-test.ts`）・ダッシュボード実画面表示確認を実施し、`AICHANGELOG.md` 記録・Git コミットを行う。
