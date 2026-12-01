@@ -2,6 +2,35 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 19.4】口座・ウォレット別出納（通帳ビュー）単体テスト・総合テスト拡充・仕様書同期
+
+### 1. 概要
+`Plan.md` Phase 19.4 に基づき、口座・ウォレット別出納（通帳ビュー）機能に対する網羅的な単体テスト（`scripts/test-account-ledger-unit.ts`）の新規作成、総合テスト（`scripts/comprehensive-test.ts`）への `GET /api/accounts/ledger` 検証追加、および運用・テストガイド（`for_agent/06_operation_and_testing_guide.md`）の同期を実施し、全ビルド・テスト・実画面動作検証を完了した。
+
+### 2. 変更内容 (Before / After)
+1. **口座・ウォレット別出納 単体テストの新規作成 (`scripts/test-account-ledger-unit.ts`)**:
+   - Before: `src/lib/account-ledger-helpers.ts` および `/api/accounts/ledger`・`AccountLedgerSection.tsx` に対する専用の回帰単体テストが存在しなかった。
+   - After: 年月バリデーション・JST月シフト、現金/QRデフォルト口座フォールバック解決、クレカ未設定 `scheduledWithdrawalDate` フォールバック算出、登録決済手段の串刺し抽出（クレカ・引落/デビット・QR・現金・解約済み過去決済手段維持・収入・口座間振替・積立投資受入の二重計上防止・自己振替/論理削除除外）、1行合計グルーピング（同日/引き落とし日×決済手段・フロー種別×精算状態）、現在残高起点の確定差引残高逆算および予定見込み残高算出（残高マイナス見込み含む）、月別フィルタリング＆期間サマリー集計、および API/UI 統合静的検査を網羅する単体テストを作成した。
+2. **総合テストへの通帳ビュー API 検証追加 (`scripts/comprehensive-test.ts`)**:
+   - Before: 総合テストは全18カテゴリであり、`GET /api/accounts/ledger` の実サーバー疎通・応答検証が含まれていなかった。
+   - After: セクション 19「口座・ウォレット別出納（通帳ビュー）API テスト」を追加し、`accountId` 未指定（`400`）、未存在口座（`404`）、不正 `month` 形式（`400`）の異常系、ならびに入金・同日デビット支出2件の1行集約と残高逆算・クレカ翌月引き落とし予定の1行集約と予定見込み残高算出・サマリー集計の正常系検証（およびテストデータ自動クリーンアップ）を追加した。
+3. **運用・テストガイドの同期 (`for_agent/06_operation_and_testing_guide.md`)**:
+   - Before: 単体テスト一覧および改訂履歴に `test-account-ledger-unit.ts` が未記載だった。
+   - After: 第2章 2.2「単体テスト (DB不要・高速検証)」および第4章「改訂履歴」に `npx tsx scripts/test-account-ledger-unit.ts` を追記した。
+
+### 3. 変更理由
+- 要件 12（口座・ウォレット別出納・通帳ビュー）の会計ロジック（串刺し抽出・二重計上防止・1行集約・差引残高逆算・予定見込み残高）および API/UI の品質を継続的に自動検証・担保するため。
+
+### 4. 影響範囲・検証結果
+- 追加・更新ファイル: `scripts/test-account-ledger-unit.ts`（新規）, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-account-ledger-unit.ts`: 全24アサーション合格（終了コード 0）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`raw.unsafe` 使用 0件、終了コード 0）
+  - ローカル PostgreSQL（5532）＋開発サーバー（3080）上での総合テスト (`npx tsx scripts/comprehensive-test.ts`): 全19カテゴリ完全合格（終了コード 0）
+  - 実ブラウザ UI 検証（`http://localhost:3080`）: 口座タブ内「口座・ウォレット別出納（通帳ビュー）」の期間サマリー表示、4口座切替、月別切替（前月/翌月/当月・0件表示）、1行合計行のアコーディオン展開・折りたたみ（精算済行・予定行）、並び順トグル（昇順/降順）、コンソールエラー・4xx/5xx エラー 0件を確認済み（検証後に開発サーバー停止済み）。
+
 ## [2026-12-02] 【Phase 19.3】口座タブ内「口座・ウォレット別出納（通帳ビュー）」UIの実装
 
 ### 1. 概要

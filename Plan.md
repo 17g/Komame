@@ -24,7 +24,7 @@
 - [x] Phase 16: 口座・決済手段種別の表示名称変更（「デビットカード」→「引落・デビットカード」）（要件 8, 10, 11 / UI仕様 5.1）
 - [x] Phase 17: PC用サイドバーのビューポート高固定・下部アクション常時表示対応（要件 13 / UI仕様 2.4）
 - [x] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
-- [ ] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
+- [x] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
 - [x] Phase 20: クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（要件 9 / API 3.6）
 
 
@@ -482,7 +482,7 @@
     - 1行合計行（基準日、決済手段・資金フロー名、種別・`精算済`/`予定`バッジ、件数バッジ、入出金額、確定差引残高／予定残高［マイナス見込み時は赤色警告］、展開シェブロン）および行クリック/タップによる**アコーディオン内訳パネル**（利用日、店舗・相手先口座名、費目アイコン・名称バッジ、簡易メモ、個別金額）。
     - PC通帳風カラムレイアウト＆スマホ向け2段コンパクトレスポンシブ対応、ローディング状態・0件時の空状態表示。
   - `src/components/AccountsTab.tsx`: 「口座・ウォレット別出納」セクションを組み込み、口座一覧や更新イベントとも連動させる。
-- [ ] **19.4 単体テスト作成・総合テスト & 実画面動作検証・仕様書同期・変更履歴記録 (`scripts/test-account-ledger-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
+- [x] **19.4 単体テスト作成・総合テスト & 実画面動作検証・仕様書同期・変更履歴記録 (`scripts/test-account-ledger-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
   - `scripts/test-account-ledger-unit.ts` を新規作成し、登録決済手段の串刺し抽出（クレカ・引落/デビット・QR・現金フォールバック・収入・口座間振替・投資受入の二重計上防止）、クレカ引き落とし日×カードおよび即時決済/収入/振替の同日×決済手段・フロー別1行集約、現在残高起点の確定差引残高逆算および予定見込み残高算出、月別フィルタリング・サマリー集計を検証する。
   - `scripts/comprehensive-test.ts` に `GET /api/accounts/ledger` の疎通・応答検証を追加し、`for_agent/06_operation_and_testing_guide.md` の単体テスト一覧・改訂履歴に `test-account-ledger-unit.ts` を追記する。
   - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-account-ledger-unit.ts`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト・口座タブ実画面表示（合計1行表示・アコーディオン展開・月切替・口座切替）を検証し、`AICHANGELOG.md` 記録・Git コミットを行う。

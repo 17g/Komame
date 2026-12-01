@@ -1452,8 +1452,180 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
   await apiFetch(`/api/accounts?id=${encodeURIComponent(recSrcAccId)}&actionType=account`, { method: "DELETE" });
   await apiFetch(`/api/accounts?id=${encodeURIComponent(recDstAccId)}&actionType=account`, { method: "DELETE" });
 
+  // 19. 口座・ウォレット別出納（通帳ビュー）API 検証 (GET /api/accounts/ledger)
+  console.log("\n--- 19. 口座・ウォレット別出納（通帳ビュー）API テスト ---");
+  const ledgerMissingAccRes = await apiFetch("/api/accounts/ledger");
+  assert(ledgerMissingAccRes.status === 400, "accountId 未指定時に 400 Bad Request が返却されることを確認");
+
+  const ledgerNotFoundRes = await apiFetch("/api/accounts/ledger?accountId=acc_not_exists_999&month=2026-11");
+  assert(ledgerNotFoundRes.status === 404, "存在しない accountId 指定時に 404 Not Found が返却されることを確認");
+
+  const ledgerAccRes = await apiFetch("/api/accounts", {
+    method: "POST",
+    body: JSON.stringify({
+      actionType: "account",
+      name: "通帳APIテスト銀行",
+      type: "bank",
+      balance: 100000,
+      icon: "📒",
+    }),
+  });
+  assert(ledgerAccRes.ok, "通帳テスト用銀行口座作成成功");
+  const ledgerAccId = ledgerAccRes.json.id;
+
+  const ledgerBadMonthRes = await apiFetch(
+    `/api/accounts/ledger?accountId=${encodeURIComponent(ledgerAccId)}&month=2026/11`
+  );
+  assert(ledgerBadMonthRes.status === 400, "不正な month フォーマット指定時に 400 Bad Request が返却されることを確認");
+
+  const ledgerDebitRes = await apiFetch("/api/accounts", {
+    method: "POST",
+    body: JSON.stringify({
+      actionType: "payment_method",
+      name: "通帳テストデビット",
+      type: "debit_card",
+      sourceAccountId: ledgerAccId,
+    }),
+  });
+  assert(ledgerDebitRes.ok, "通帳テスト用デビット決済手段作成成功");
+  const ledgerDebitId = ledgerDebitRes.json.id;
+
+  const ledgerCardRes = await apiFetch("/api/accounts", {
+    method: "POST",
+    body: JSON.stringify({
+      actionType: "payment_method",
+      name: "通帳テストクレカ",
+      type: "credit_card",
+      sourceAccountId: ledgerAccId,
+      closingDay: 99,
+      withdrawalDay: 27,
+      withdrawalMonthOffset: 1,
+    }),
+  });
+  assert(ledgerCardRes.ok, "通帳テスト用クレジットカード決済手段作成成功");
+  const ledgerCardId = ledgerCardRes.json.id;
+
+  // 同日デビット支出2件 + 口座入金1件 + クレカ支出2件を登録
+  const ledgerTestMonth = "2026-08";
+  const ledgerCardExpectedMonth = "2026-09";
+  const ledgerCreatedTxIds: string[] = [];
+
+  const ledgerIncomeRes = await apiFetch("/api/transactions", {
+    method: "POST",
+    body: JSON.stringify({
+      type: "income",
+      date: `${ledgerTestMonth}-05`,
+      amount: 50000,
+      toAccountId: ledgerAccId,
+      shopName: "通帳テスト賞与",
+    }),
+  });
+  assert(ledgerIncomeRes.ok, "通帳テスト入金明細登録成功");
+  ledgerCreatedTxIds.push(...ledgerIncomeRes.json.createdTxIds);
+
+  const ledgerDebitTxRes = await apiFetch("/api/transactions", {
+    method: "POST",
+    body: JSON.stringify([
+      {
+        type: "expense",
+        date: `${ledgerTestMonth}-10`,
+        amount: 3200,
+        categoryId: foodCat.id,
+        paymentMethodId: ledgerDebitId,
+        shopName: "通帳テストスーパー1",
+      },
+      {
+        type: "expense",
+        date: `${ledgerTestMonth}-10`,
+        amount: 1800,
+        categoryId: foodCat.id,
+        paymentMethodId: ledgerDebitId,
+        shopName: "通帳テストスーパー2",
+      },
+    ]),
+  });
+  assert(ledgerDebitTxRes.ok, "通帳テストデビット支出2件登録成功");
+  ledgerCreatedTxIds.push(...ledgerDebitTxRes.json.createdTxIds);
+
+  const ledgerCardTxRes = await apiFetch("/api/transactions", {
+    method: "POST",
+    body: JSON.stringify([
+      {
+        type: "expense",
+        date: `${ledgerTestMonth}-12`,
+        amount: 7000,
+        categoryId: foodCat.id,
+        paymentMethodId: ledgerCardId,
+        shopName: "通帳テストクレカ店1",
+      },
+      {
+        type: "expense",
+        date: `${ledgerTestMonth}-20`,
+        amount: 3000,
+        categoryId: foodCat.id,
+        paymentMethodId: ledgerCardId,
+        shopName: "通帳テストクレカ店2",
+      },
+    ]),
+  });
+  assert(ledgerCardTxRes.ok, "通帳テストクレカ支出2件登録成功");
+  ledgerCreatedTxIds.push(...ledgerCardTxRes.json.createdTxIds);
+
+  // 当月 (2026-08) の通帳ビュー検証: 入金50,000 + デビット同日2件(5,000)の1行集約・残高逆算
+  // 現在残高: 100,000 + 50,000 - 5,000 = 145,000
+  const ledgerAugRes = await apiFetch(
+    `/api/accounts/ledger?accountId=${encodeURIComponent(ledgerAccId)}&month=${ledgerTestMonth}`
+  );
+  assert(ledgerAugRes.ok, `通帳API取得成功 (month=${ledgerTestMonth})`);
+  assert(
+    ledgerAugRes.json?.account?.balance === 145000 &&
+      ledgerAugRes.json?.summary?.settledInTotal === 50000 &&
+      ledgerAugRes.json?.summary?.settledOutTotal === 5000 &&
+      ledgerAugRes.json?.summary?.netSettled === 45000,
+    "通帳サマリー（現在残高 145,000円 / 実績入金 50,000円 / 実績出金 5,000円）が正確であることを確認"
+  );
+  assert(
+    Array.isArray(ledgerAugRes.json?.rows) &&
+      ledgerAugRes.json.rows.length === 2 &&
+      ledgerAugRes.json.rows[0].flowType === "income" &&
+      ledgerAugRes.json.rows[0].balanceAfter === 150000 &&
+      ledgerAugRes.json.rows[1].flowType === "debit_card" &&
+      ledgerAugRes.json.rows[1].totalAmount === 5000 &&
+      ledgerAugRes.json.rows[1].itemCount === 2 &&
+      ledgerAugRes.json.rows[1].items?.length === 2 &&
+      ledgerAugRes.json.rows[1].balanceAfter === 145000,
+    "同日デビット2件が1行合計(5,000円・2件・内訳配列2件)に集約され、差引残高が通帳昇順(150,000 -> 145,000)で逆算されることを確認"
+  );
+
+  // 翌月 (2026-09) の通帳ビュー検証: クレカ引き落とし予定(2026-09-27)の1行集約 & 予定見込み残高確認
+  const ledgerSepRes = await apiFetch(
+    `/api/accounts/ledger?accountId=${encodeURIComponent(ledgerAccId)}&month=${ledgerCardExpectedMonth}`
+  );
+  assert(ledgerSepRes.ok, `通帳API取得成功 (month=${ledgerCardExpectedMonth})`);
+  assert(
+    ledgerSepRes.json?.summary?.scheduledOutTotal === 10000 &&
+      ledgerSepRes.json?.summary?.projectedEndBalance === 135000 &&
+      ledgerSepRes.json?.rows?.length === 1 &&
+      ledgerSepRes.json.rows[0].flowType === "credit_card" &&
+      ledgerSepRes.json.rows[0].effectiveDate === "2026-09-27" &&
+      ledgerSepRes.json.rows[0].isSettled === false &&
+      ledgerSepRes.json.rows[0].isProjectedBalance === true &&
+      ledgerSepRes.json.rows[0].totalAmount === 10000 &&
+      ledgerSepRes.json.rows[0].itemCount === 2 &&
+      ledgerSepRes.json.rows[0].balanceAfter === 135000,
+    "クレカ翌月引き落とし予定(2026-09-27)が1行(10,000円・2件・予定残高 135,000円)として集計されることを確認"
+  );
+
+  // 通帳テスト用データのクリーンアップ
+  for (const ltxId of ledgerCreatedTxIds) {
+    await apiFetch(`/api/transactions?id=${encodeURIComponent(ltxId)}`, { method: "DELETE" });
+  }
+  await apiFetch(`/api/accounts?id=${encodeURIComponent(ledgerDebitId)}&actionType=payment_method`, { method: "DELETE" });
+  await apiFetch(`/api/accounts?id=${encodeURIComponent(ledgerCardId)}&actionType=payment_method`, { method: "DELETE" });
+  await apiFetch(`/api/accounts?id=${encodeURIComponent(ledgerAccId)}&actionType=account`, { method: "DELETE" });
+
   console.log("\n==========================================================");
-  console.log("🎉 すべてのテスト（全18カテゴリ・定例支払いテンプレート/自動同期/精算・貯蓄目標CRUD/アーカイブ・新規世帯申請/承認制・資金移動・QR逆算・CSV・CRUD・一括登録・残高整合性・管理機能）に完全合格しました！");
+  console.log("🎉 すべてのテスト（全19カテゴリ・口座/ウォレット別出納通帳ビュー・定例支払いテンプレート/自動同期/精算・貯蓄目標CRUD/アーカイブ・新規世帯申請/承認制・資金移動・QR逆算・CSV・CRUD・一括登録・残高整合性・管理機能）に完全合格しました！");
   console.log("==========================================================");
 }
 
