@@ -495,6 +495,8 @@ export default function Home() {
               paymentMethods={paymentMethods}
               onOpenRegister={() => handleTabChange("register")}
               onOpenAllTransactions={() => handleTabChange("search")}
+              onRefresh={fetchAllData}
+              onTriggerToast={triggerToast}
             />
           )}
 

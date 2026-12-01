@@ -107,6 +107,86 @@
 - 口座・決済手段: 論理削除 (`isActive = false`)。
 - 資金色分け: 物理削除 (ロック解除)。
 
+### 2.5 `GET /api/accounts/ledger` (口座・ウォレット別出納・通帳ビュー取得)
+- **概要**: 指定した口座・ウォレットに紐付く登録決済手段（クレジットカード、引落・デビットカード、QRコード決済、現金）および直接の収入・口座間振替（投資受入含む）を串刺し抽出し、銀行通帳との突き合わせ用に「決済手段・資金フローごとの合計1行＋個別明細内訳＋差引残高推移」形式で返却する。
+- **クエリパラメータ**:
+  - `accountId` (必須): 対象口座ID (`acc_xxx`)
+  - `month` (任意): 対象年月 (`YYYY-MM` 形式、省略時はサーバー現在月)
+- **ビジネスロジック**:
+  1. 対象口座の存在確認（未存在時は `404 Not Found`）および該当口座の貯蓄ロック合計（`reservedAmount`）・実質利用可能残高（`availableBalance`）を算出。
+  2. 世帯内の全決済手段（論理削除済み含む、過去明細の紐付け維持のため）を取得し、対象口座に紐付く取引を以下のルールで論理削除除外（`deletedAt IS NULL`）のうえ全期間分抽出する：
+     - **支出 (`type === "expense"`)**: `paymentMethod.sourceAccountId === accountId`、または `fromAccountId === accountId`、または既存会計ロジック（`POST /api/transactions` / リバート処理）と同一の現金・QRデフォルト口座フォールバックにより対象口座から出金される明細（方向: `out`）。
+     - **収入 (`type === "income"`)**: `toAccountId === accountId`（方向: `in`）。
+     - **口座間振替・投資受入 (`type === "transfer"`)**: `fromAccountId === accountId` は出金（方向: `out`）、`toAccountId === accountId` は入金（方向: `in`）。※同一明細が両方に該当する不正ケースを除き、1明細の二重計上を防止する。
+  3. 各明細の**基準日付（`effectiveDate`）**を決定：
+     - クレジットカード支出または未精算の定例支払い予定明細: `scheduledWithdrawalDate`（クレカで未設定の場合は `closingDay` / `withdrawalDay` / `withdrawalMonthOffset` から算出）。
+     - 上記以外の即時決済・収入・精算済み振替: `date`。
+  4. **差引残高の逆算・見込み残高の算出**:
+     - **精算済み実績行 (`isSettled === true`)**: 現在の口座残高（`account.balance`）を起点に、全期間の精算済み明細を基準日付昇順（同日時は `createdAt`・`id` 順）に並べ、最新側から逆算（入金を引き、出金を足す）して各グループ行の取引後確定残高（`balanceAfter`）を算出。
+     - **未精算予定行 (`isSettled === false`)**: 現在の口座残高（`account.balance`）を起点に、全期間の未精算予定明細を基準日付昇順に走査し、先行予定額を順次加減算した取引後見込み残高（`balanceAfter`, `isProjectedBalance: true`）を算出。
+  5. **1行合計グルーピング（指定月 `month` フィルタリング）**:
+     - `effectiveDate` が指定年月（`YYYY-MM`）に一致する明細を以下のキーで集約し、各グループの合計金額（`totalAmount`）、件数（`itemCount`）、代表ラベル（決済手段名または資金フロー種別名）、および個別明細配列（`items`）を生成する：
+       - クレジットカード: `effectiveDate` × `paymentMethodId` × `isSettled`
+       - 即時決済（`debit_card` / `direct_debit` / `qr_code` / `cash`）: `effectiveDate` × `paymentMethodId` × `isSettled`
+       - 直接の収入・口座間振替（決済手段なし）: `effectiveDate` × `flowType`（`income` / `transfer_out` / `transfer_in`） × `isSettled`
+     - 各行は基準日付昇順（銀行通帳順）で返却する。
+- **レスポンス (200 OK)**:
+  ```json
+  {
+    "account": {
+      "id": "acc_bank_1",
+      "name": "メイン銀行口座",
+      "type": "bank",
+      "icon": "🏛️",
+      "balance": 450000,
+      "reservedAmount": 100000,
+      "availableBalance": 350000
+    },
+    "month": "2026-12",
+    "summary": {
+      "settledInTotal": 280000,
+      "settledOutTotal": 95000,
+      "scheduledInTotal": 0,
+      "scheduledOutTotal": 64200,
+      "netSettled": 185000,
+      "projectedEndBalance": 385800
+    },
+    "rows": [
+      {
+        "groupKey": "2026-12-27|pm_rakuten_card|scheduled",
+        "effectiveDate": "2026-12-27",
+        "flowType": "credit_card",
+        "direction": "out",
+        "isSettled": false,
+        "label": "楽天カード",
+        "subLabel": "クレジットカード引き落とし予定",
+        "paymentMethodId": "pm_rakuten_card",
+        "paymentMethodType": "credit_card",
+        "totalAmount": 54000,
+        "itemCount": 8,
+        "balanceAfter": 396000,
+        "isProjectedBalance": true,
+        "items": [
+          {
+            "id": "tx_xxx",
+            "date": "2026-11-15",
+            "effectiveDate": "2026-12-27",
+            "type": "expense",
+            "amount": 3200,
+            "shopName": "スーパーマルエツ",
+            "categoryName": "食費 (食材・自炊)",
+            "categoryIcon": "🥦",
+            "categoryColor": "#2E7D32",
+            "counterpartyAccountName": null,
+            "note": "週末まとめ買い",
+            "isSettled": false
+          }
+        ]
+      }
+    ]
+  }
+  ```
+
 ---
 
 ## 3. 明細データ API (`/api/transactions`)
@@ -171,6 +251,23 @@
     }
   }
   ```
+
+### 3.6 `POST /api/transactions/settle` (クレジットカード引き落とし手動確定精算)
+- **概要**: 未精算（`is_settled = false`）のクレジットカード支出明細を、カード単位・引き落とし予定日単位・または明細ID指定で手動確定精算する。
+- **リクエストボディ**:
+  ```json
+  {
+    "paymentMethodId": "pm_xxx",
+    "scheduledWithdrawalDate": "2026-10-27",
+    "deductBalance": true
+  }
+  ```
+  - `paymentMethodId` または `transactionIds`（文字列配列）のいずれか必須。
+  - `scheduledWithdrawalDate`（任意・`YYYY-MM-DD`）指定時は該当引き落とし予定日の未精算明細のみを対象とし、省略時は対象カードの未精算明細すべてを対象とする。
+  - `deductBalance`（任意・デフォルト `true`）: `true` で引き落とし元口座残高から減額（積立・投資先がある場合は未作成時のみ受入明細生成）、`false` で口座残高を変更せず `is_settled = true` のみ更新。
+- **処理**:
+  - `db.transaction()` 内でチェックポイント作成・残高更新（`deductBalance === true` 時）・`is_settled = true` 更新・監査ログ記録（`afterDataJson.balanceDeducted` を記録）を原子的に実行。
+  - 24時間リバート（`POST /api/admin/revert`）時は `balanceDeducted === false` の精算ログについて残高逆算をスキップし、`is_settled = false` のみ安全に復元する。
 
 ---
 
@@ -688,6 +785,8 @@
 ---
 
 ## 改訂履歴
+- **2026-12-02**: 第3章に `3.6 POST /api/transactions/settle`（クレジットカード引き落とし手動確定精算API：カード単位・引き落とし予定日単位・残高減額有無切替・監査ログ＆24時間リバート連動）を追記し、`/api/recurring-templates` 自動同期に引き落とし予定日到来済みクレカ支出明細の自動精算を追加。
+- **2026-12-02**: 第2章に `2.5 GET /api/accounts/ledger`（口座・ウォレット別出納・通帳ビュー取得API：紐付け決済手段＆資金フロー串刺し抽出、クレカ引き落とし日×カード／即時決済・収入・振替の同日×決済手段・フロー種別ごとの1行合計集約、個別明細内訳返却、現在残高起点逆算による差引残高および予定見込み残高算出）を追記。
 - **2026-11-21**: 決済手段種別の表示名称変更（「デビットカード」→「引落・デビットカード」）に伴い、`/api/accounts` の `type` 内部値維持（`debit_card` / `direct_debit`）および `/api/transactions` 即時決済表記を整合更新。
 - **2026-11-20**: 全体レビューによるエッジケース保護を反映（`PUT /api/goals` アーカイブ済み目標の直接編集拒否、`POST /api/recurring-templates` (`action: "settle"`) 既存受入明細あり時の受入口座二重加算防止、`POST /api/admin/revert` 論理削除済み明細の二重返戻防止・既存未精算明細の精算ロールバック・`recurring_templates.last_generated_month` 再同期）。
 - **2026-11-20**: 第11章「定例支払いテンプレート & 月次自動追加・精算 API (`/api/recurring-templates`)」を追加（クレカ規定支払日の翌日および任意指定引き落とし日の翌日に次回サイクル分の支払い予定明細を自動生成、支払日到来時または手動確定時の口座残高精算、テンプレートCRUD・一時停止・監査ログ仕様）。

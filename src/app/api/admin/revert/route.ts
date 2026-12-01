@@ -178,22 +178,25 @@ export async function POST(req: NextRequest) {
           )
         );
 
-      const settledExistingTxIds = new Set<string>();
+      const settledExistingTxMap = new Map<string, { balanceDeducted: boolean }>();
       for (const log of recentTxUpdateLogs) {
         const before = log.beforeDataJson as { isSettled?: unknown } | null;
-        const after = log.afterDataJson as { isSettled?: unknown } | null;
+        const after = log.afterDataJson as { isSettled?: unknown; balanceDeducted?: unknown } | null;
         if (
           log.entityId &&
           !affectedTxIds.has(log.entityId) &&
           before?.isSettled === false &&
           after?.isSettled === true
         ) {
-          settledExistingTxIds.add(log.entityId);
+          // balanceDeducted が明示的に false の場合（残高変更なしで精算済み化）は残高復元をスキップ
+          settledExistingTxMap.set(log.entityId, {
+            balanceDeducted: after.balanceDeducted !== false,
+          });
         }
       }
 
       let revertedSettlementCount = 0;
-      for (const settledTxId of settledExistingTxIds) {
+      for (const [settledTxId, settleMeta] of settledExistingTxMap.entries()) {
         const [existingTx] = await tx
           .select()
           .from(schema.transactions)
@@ -208,13 +211,15 @@ export async function POST(req: NextRequest) {
 
         if (!existingTx) continue;
 
-        const hasLinkedChildInAffected = affectedTxs.some(
-          (child) => child.parentTransactionId === existingTx.id && child.deletedAt == null
-        );
-        await rollbackSettledTransactionBalance(tx, schema, existingTx, {
-          skipExpenseToAccountRollback:
-            existingTx.type === "expense" && Boolean(existingTx.toAccountId) && !hasLinkedChildInAffected,
-        });
+        if (settleMeta.balanceDeducted) {
+          const hasLinkedChildInAffected = affectedTxs.some(
+            (child) => child.parentTransactionId === existingTx.id && child.deletedAt == null
+          );
+          await rollbackSettledTransactionBalance(tx, schema, existingTx, {
+            skipExpenseToAccountRollback:
+              existingTx.type === "expense" && Boolean(existingTx.toAccountId) && !hasLinkedChildInAffected,
+          });
+        }
         await tx
           .update(schema.transactions)
           .set({ isSettled: false, updatedAt: new Date() })

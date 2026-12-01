@@ -59,6 +59,14 @@ export interface AutoSettlementCandidate {
   recurringTemplateId?: string | null;
 }
 
+export interface CreditCardAutoSettlementCandidate {
+  type: string;
+  isSettled: boolean;
+  scheduledWithdrawalDate?: string | null;
+  deletedAt?: unknown;
+  parentTransactionId?: string | null;
+}
+
 /**
  * 支払基準日 (1〜28 または 99:月末) の妥当性を検証し整数で返す
  */
@@ -361,6 +369,29 @@ export function isDueForAutoSettlement(
   if (tx.isSettled !== false) return false;
   if (!tx.recurringTemplateId) return false;
   if (paymentMethodType === "credit_card") return false;
+  if (!tx.scheduledWithdrawalDate || !isValidIsoDateString(tx.scheduledWithdrawalDate)) {
+    return false;
+  }
+  if (!isValidIsoDateString(todayStr)) {
+    return false;
+  }
+  return tx.scheduledWithdrawalDate <= todayStr;
+}
+
+/**
+ * 引き落とし予定日到来済み (scheduledWithdrawalDate <= todayStr) かつ未精算 (isSettled === false) の
+ * クレジットカード支出明細（通常登録・定例支払い共通）が自動精算対象かどうかを判定する
+ */
+export function isDueForCreditCardAutoSettlement(
+  tx: CreditCardAutoSettlementCandidate,
+  paymentMethodType: string | null | undefined,
+  todayStr: string
+): boolean {
+  if (tx.deletedAt != null) return false;
+  if (tx.parentTransactionId != null) return false;
+  if (tx.type !== "expense") return false;
+  if (tx.isSettled !== false) return false;
+  if (paymentMethodType !== "credit_card") return false;
   if (!tx.scheduledWithdrawalDate || !isValidIsoDateString(tx.scheduledWithdrawalDate)) {
     return false;
   }

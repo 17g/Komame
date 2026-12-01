@@ -2,6 +2,41 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 20】クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（案C）
+
+### 1. 概要
+本番環境で引き落とし予定日（例: `2026-10-27`）を過ぎた未精算クレジットカード明細が残り続け「引落予定日経過 (36日前)」と表示されていた事象に対し、クレジットカード明細の「引き落とし日到来時の自動精算」とダッシュボードからの「手動確定精算（残高減額あり／残高変更なし切替）」を併用する恒久対応を実装した。
+
+### 2. 変更内容 (Before / After)
+1. **クレジットカード自動精算ロジック (`src/lib/recurring-helpers.ts`, `src/app/api/recurring-templates/route.ts`)**:
+   - Before: クレジットカード決済の支出明細は登録時に `is_settled = false` で作成されるものの、引き落とし予定日が到来しても自動で口座残高減額・`is_settled = true` へ更新する仕組みが存在しなかった。
+   - After:
+     - `isDueForCreditCardAutoSettlement()` を追加し、`scheduledWithdrawalDate <= todayStr` となった未精算クレジットカード支出明細（通常登録・定例支払い共通）を `/api/recurring-templates?autoSync=true` および `action: "sync"` 実行時に自動で引き落とし元口座から減額し、`is_settled = true`・監査ログ・チェックポイントへ反映するようにした。
+2. **クレジットカード手動確定精算 API & 24時間リバート整合性 (`src/app/api/transactions/settle/route.ts`, `src/app/api/admin/revert/route.ts`)**:
+   - Before: 通常のクレジットカード明細を手動で精算済みにする API・UI が存在しなかった。
+   - After:
+     - `POST /api/transactions/settle` を新規実装し、カード単位・引き落とし予定日単位・明細ID指定での手動確定精算に対応した。
+     - `deductBalance`（`true`: 口座残高から減額して精算済み化 / `false`: 口座残高を変更せず精算済み化）を切替可能とし、監査ログの `afterDataJson.balanceDeducted` に記録。
+     - `POST /api/admin/revert` で `afterDataJson.balanceDeducted === false` の精算ログをリバートする際は残高逆算をスキップして `is_settled = false` のみ復元するよう保護し、残高の誤増額を防止した。
+3. **ダッシュボード UI (`src/components/DashboardTab.tsx`, `src/app/page.tsx`)**:
+   - 月毎の引き落とし予定一覧の各月行に「精算確定」ボタン、カード下部に「引き落とし確定」ボタンを追加し、残高反映モード選択付きの確認モーダルから安全に精算確定できるようにした。
+4. **テスト・仕様書同期 (`scripts/test-recurring-unit.ts`, `for_agent/01_requirements_specification.md`, `for_agent/04_api_specifications.md`, `Plan.md`)**:
+   - `isDueForCreditCardAutoSettlement` の単体テスト 8 件および手動精算 API・リバート整合性・UI 連携の静的検査を追加し、仕様書・`Plan.md` を最新化した。
+
+### 3. 変更理由
+- クレジットカードの引き落とし予定日到来後に自動で口座残高へ反映し、未精算のまま過去日付が滞留する問題を防ぐとともに、手動残高調整済みケースや繰上精算にも対応できるようにするため。
+
+### 4. 影響範囲・検証結果
+- 追加・更新ファイル: `src/lib/recurring-helpers.ts`, `src/app/api/recurring-templates/route.ts`, `src/app/api/transactions/settle/route.ts`, `src/app/api/admin/revert/route.ts`, `src/components/DashboardTab.tsx`, `src/app/page.tsx`, `scripts/test-recurring-unit.ts`, `for_agent/01_requirements_specification.md`, `for_agent/04_api_specifications.md`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npx tsx scripts/test-recurring-unit.ts`: 全テスト合格（終了コード 0）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`raw.unsafe` 使用 0件、終了コード 0）
+  - `npm run build`: 終了コード 0（`/api/transactions/settle` 含む全ルートビルド成功）
+  - ローカル PostgreSQL（5532）& 開発サーバー（3080）での統合検証:
+    - クレカ自動精算・手動確定精算（減額あり／残高変更なし）の実 API 結合検証: 全項目合格
+    - `npx tsx scripts/comprehensive-test.ts`: 全18カテゴリ完全合格（終了コード 0）
+
 ## [2026-12-02] 【Phase 18.2】ダッシュボード UI へのクレジットカード月毎引き落とし予定一覧の併記実装
 
 ### 1. 概要

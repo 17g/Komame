@@ -21,6 +21,7 @@ import {
   getDaysInMonth,
   getTodayJstIsoDate,
   isDueForAutoSettlement,
+  isDueForCreditCardAutoSettlement,
   isValidDayOfMonth,
   parseValidDayOfMonth,
   resolveDayInMonth,
@@ -504,6 +505,131 @@ assert(
 );
 
 // =========================================================
+// 5.5 クレジットカード引き落とし予定日到来時の自動精算判定 (isDueForCreditCardAutoSettlement)
+// =========================================================
+console.log("\n--- 5.5 Credit Card Auto-Settlement Eligibility Check ---");
+
+assert(
+  isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-10-27",
+      deletedAt: null,
+      parentTransactionId: null,
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "クレカ支出・未精算・引落予定日過去分 (2026-10-27 <= 2026-12-02) は自動精算対象 (true)"
+);
+
+assert(
+  isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-12-02",
+      deletedAt: null,
+      parentTransactionId: null,
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "クレカ支出・未精算・引落予定日当日 (2026-12-02 <= 2026-12-02) は自動精算対象 (true)"
+);
+
+assert(
+  !isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-12-27",
+      deletedAt: null,
+      parentTransactionId: null,
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "クレカ支出・引落予定日が未来 (2026-12-27 > 2026-12-02) は未精算のまま維持 (false)"
+);
+
+assert(
+  !isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: true,
+      scheduledWithdrawalDate: "2026-10-27",
+      deletedAt: null,
+      parentTransactionId: null,
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "既に精算済み (isSettled=true) のクレカ明細は二重精算しない (false)"
+);
+
+assert(
+  !isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-10-27",
+      deletedAt: new Date(),
+      parentTransactionId: null,
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "論理削除済みのクレカ明細は自動精算対象外 (false)"
+);
+
+assert(
+  !isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-10-27",
+      deletedAt: null,
+      parentTransactionId: null,
+    },
+    "debit_card",
+    "2026-12-02"
+  ),
+  "非クレジットカード決済手段はクレカ自動精算判定の対象外 (false)"
+);
+
+assert(
+  !isDueForCreditCardAutoSettlement(
+    {
+      type: "transfer",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-10-27",
+      deletedAt: null,
+      parentTransactionId: null,
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "支出以外の取引種別 (transfer) はクレカ自動精算対象外 (false)"
+);
+
+assert(
+  !isDueForCreditCardAutoSettlement(
+    {
+      type: "expense",
+      isSettled: false,
+      scheduledWithdrawalDate: "2026-10-27",
+      deletedAt: null,
+      parentTransactionId: "tx_parent",
+    },
+    "credit_card",
+    "2026-12-02"
+  ),
+  "子受入明細 (parentTransactionId != null) はクレカ自動精算対象外 (false)"
+);
+
+// =========================================================
 // 6. API・UI 静的コード検査 (CRLF -> LF 正規化)
 // =========================================================
 console.log("\n--- 6. Static Code Inspection (API, Balance Guards & UI) ---");
@@ -517,8 +643,9 @@ assert(
     recurringApiSource.includes("resolveEffectiveDayOfMonth") &&
     recurringApiSource.includes("resolveTargetCycleAndDates") &&
     recurringApiSource.includes("shouldGenerateRecurringCycle") &&
-    recurringApiSource.includes("isDueForAutoSettlement"),
-  "/api/recurring-templates が recurring-helpers の検証・サイクル計算・冪等性・自動精算判定をすべて使用している"
+    recurringApiSource.includes("isDueForAutoSettlement") &&
+    recurringApiSource.includes("isDueForCreditCardAutoSettlement"),
+  "/api/recurring-templates が recurring-helpers の検証・サイクル計算・冪等性・自動精算判定（非クレカ/クレカ両方）をすべて使用している"
 );
 assert(
   recurringApiSource.includes("db.transaction(") &&
@@ -542,6 +669,17 @@ assert(
   "/api/transactions が未精算の定例支払い予定明細に対する残高整合性ガードを実装している"
 );
 
+const settleApiSource = fs
+  .readFileSync(path.join(projectRoot, "src/app/api/transactions/settle/route.ts"), "utf-8")
+  .replace(/\r\n/g, "\n");
+assert(
+  settleApiSource.includes("db.transaction(") &&
+    settleApiSource.includes("deductBalance") &&
+    settleApiSource.includes("balanceDeducted") &&
+    settleApiSource.includes("auditLogs"),
+  "/api/transactions/settle が残高減額有無切替・トランザクション保護・監査ログ記録を実装している"
+);
+
 const revertApiSource = fs
   .readFileSync(path.join(projectRoot, "src/app/api/admin/revert/route.ts"), "utf-8")
   .replace(/\r\n/g, "\n");
@@ -550,8 +688,18 @@ assert(
     revertApiSource.includes("!t.isSettled") &&
     revertApiSource.includes("t.deletedAt != null") &&
     revertApiSource.includes("affectedRecurringTemplateIds") &&
-    revertApiSource.includes("settledExistingTxIds"),
-  "/api/admin/revert が未精算定例明細・論理削除済明細二重返戻防止・既存明細精算ロールバック・lastGeneratedMonth再同期を実装している"
+    revertApiSource.includes("settledExistingTxMap") &&
+    revertApiSource.includes("balanceDeducted"),
+  "/api/admin/revert が未精算定例明細・論理削除済明細二重返戻防止・既存明細精算ロールバック（残高減額有無考慮）・lastGeneratedMonth再同期を実装している"
+);
+
+const dashboardUiSource = fs
+  .readFileSync(path.join(projectRoot, "src/components/DashboardTab.tsx"), "utf-8")
+  .replace(/\r\n/g, "\n");
+assert(
+  dashboardUiSource.includes("/api/transactions/settle") &&
+    dashboardUiSource.includes("settleDeductBalance"),
+  "DashboardTab.tsx がクレジットカード手動確定精算APIと残高反映モード選択UIを実装している"
 );
 
 const recurringUiSource = fs

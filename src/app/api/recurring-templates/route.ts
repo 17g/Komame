@@ -8,6 +8,7 @@ import {
   getDaysInMonth,
   getTodayJstIsoDate,
   isDueForAutoSettlement,
+  isDueForCreditCardAutoSettlement,
   resolveEffectiveDayOfMonth,
   resolveTargetCycleAndDates,
   shouldGenerateRecurringCycle,
@@ -295,12 +296,15 @@ async function settleRecurringTransactionInTx(params: {
   };
   checkpointId: string;
   reasonLabel: string;
+  summaryPrefix?: string;
 }): Promise<void> {
-  const { tx, schema, userId, txRecord, checkpointId, reasonLabel } = params;
+  const { tx, schema, userId, txRecord, checkpointId, reasonLabel, summaryPrefix = "定例支払い予定" } = params;
 
   if (txRecord.isSettled) {
     return;
   }
+
+  let balanceDeducted = false;
 
   if (txRecord.type === "transfer") {
     if (txRecord.fromAccountId) {
@@ -308,12 +312,14 @@ async function settleRecurringTransactionInTx(params: {
         .update(schema.accounts)
         .set({ balance: sql`${schema.accounts.balance} - ${txRecord.amount}` })
         .where(eq(schema.accounts.id, txRecord.fromAccountId));
+      balanceDeducted = true;
     }
     if (txRecord.toAccountId) {
       await tx
         .update(schema.accounts)
         .set({ balance: sql`${schema.accounts.balance} + ${txRecord.amount}` })
         .where(eq(schema.accounts.id, txRecord.toAccountId));
+      balanceDeducted = true;
     }
   } else if (txRecord.type === "income") {
     if (txRecord.toAccountId) {
@@ -321,6 +327,7 @@ async function settleRecurringTransactionInTx(params: {
         .update(schema.accounts)
         .set({ balance: sql`${schema.accounts.balance} + ${txRecord.amount}` })
         .where(eq(schema.accounts.id, txRecord.toAccountId));
+      balanceDeducted = true;
     }
   } else if (txRecord.type === "expense") {
     const { sourceAccountId } = await resolveExpenseSourceAccountId(
@@ -335,6 +342,7 @@ async function settleRecurringTransactionInTx(params: {
         .update(schema.accounts)
         .set({ balance: sql`${schema.accounts.balance} - ${txRecord.amount}` })
         .where(eq(schema.accounts.id, sourceAccountId));
+      balanceDeducted = true;
     }
 
     if (txRecord.toAccountId) {
@@ -410,9 +418,9 @@ async function settleRecurringTransactionInTx(params: {
     action: "UPDATE",
     entityType: "transaction",
     entityId: txRecord.id,
-    summary: `定例支払い予定「${txRecord.shopName || "明細"}」(${txRecord.amount.toLocaleString("ja-JP")}円) を${reasonLabel}により口座残高へ精算しました`,
+    summary: `${summaryPrefix}「${txRecord.shopName || "明細"}」(${txRecord.amount.toLocaleString("ja-JP")}円) を${reasonLabel}により口座残高へ精算しました`,
     beforeDataJson: { isSettled: false },
-    afterDataJson: { isSettled: true },
+    afterDataJson: { isSettled: true, balanceDeducted },
     checkpointId,
   });
 }
@@ -518,6 +526,40 @@ async function runRecurringSyncInTx(params: {
       txRecord: candidate,
       checkpointId: syncCheckpointId,
       reasonLabel: "支払予定日到来による自動精算",
+    });
+    settledTransactionIds.push(candidate.id);
+  }
+
+  // 3. 引き落とし予定日到来済みの未精算クレジットカード支出明細の自動残高精算（通常登録・定例支払い共通）
+  const dueCardCandidates = await tx
+    .select()
+    .from(schema.transactions)
+    .where(
+      and(
+        eq(schema.transactions.type, "expense"),
+        isNull(schema.transactions.parentTransactionId),
+        isNull(schema.transactions.deletedAt),
+        eq(schema.transactions.isSettled, false),
+        lte(schema.transactions.scheduledWithdrawalDate, referenceDateStr)
+      )
+    )
+    .orderBy(asc(schema.transactions.scheduledWithdrawalDate), asc(schema.transactions.createdAt));
+
+  for (const candidate of dueCardCandidates) {
+    const pm = candidate.paymentMethodId ? pmMap.get(candidate.paymentMethodId) ?? null : null;
+    if (!isDueForCreditCardAutoSettlement(candidate, pm?.type ?? null, referenceDateStr)) {
+      continue;
+    }
+
+    await ensureCheckpoint(`カード引落・定例支払い自動同期 (${referenceDateStr})`);
+    await settleRecurringTransactionInTx({
+      tx,
+      schema,
+      userId,
+      txRecord: candidate,
+      checkpointId: syncCheckpointId,
+      reasonLabel: "引落予定日到来による自動精算",
+      summaryPrefix: pm?.name ? `クレカ引落 (${pm.name})` : "クレカ引落",
     });
     settledTransactionIds.push(candidate.id);
   }
