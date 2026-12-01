@@ -2,6 +2,37 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 19.1】口座・ウォレット別出納（通帳ビュー）の型定義 & 集計・グルーピング・残高逆算ヘルパーの実装
+
+### 1. 概要
+`Plan.md` Phase 19.1 および要件 12 / API仕様 2.5 / UI仕様 5.2 に基づき、口座・ウォレット別出納（通帳ビュー）機能で使用するレスポンス・行・内訳・サマリー型定義を `src/types/index.ts` に追加し、対象口座に紐付く取引の串刺し抽出・1行合計グルーピング・現在残高起点の確定残高逆算および予定見込み残高算出を行う純粋関数モジュール `src/lib/account-ledger-helpers.ts` を新規実装した。
+
+### 2. 変更内容 (Before / After)
+1. **通帳ビュー用型定義の追加 (`src/types/index.ts`)**:
+   - Before: 口座別出納 API（`GET /api/accounts/ledger`）および通帳ビュー UI 向けの型定義が存在しなかった。
+   - After: `AccountLedgerFlowType`, `AccountLedgerDirection`, `AccountLedgerItemDetail`, `AccountLedgerRow`, `AccountLedgerSummary`, `AccountLedgerAccountInfo`, `AccountLedgerResponse` を追加した。
+2. **口座別出納集計・グルーピング・残高逆算ヘルパーの新規実装 (`src/lib/account-ledger-helpers.ts`)**:
+   - Before: 口座に紐付く決済手段・資金フローを串刺しして通帳形式で集約・残高逆算する共通純粋関数が存在しなかった。
+   - After: 以下の純粋関数を実装した。
+     - `isValidYearMonth`, `getCurrentJstYearMonth`, `shiftYearMonth`: `YYYY-MM` 年月検証・JST当月取得・月加減算。
+     - `resolveDefaultFallbackAccounts`, `resolveExpenseSourceAccountId`: `POST /api/transactions` およびリバート処理と同一規則の現金（`cash`）・QR（`prepaid_wallet`）デフォルト口座フォールバックおよび出金元口座解決。
+     - `resolveTransactionEffectiveDate`: クレカ支出の引き落とし予定日（未設定時は締め日・引き落とし日・月オフセットからフォールバック算出）、未精算定例支払い予定の `scheduledWithdrawalDate`、その他即時決済・収入・精算済み振替の `date` を基準日付として決定。
+     - `buildAccountLedger`: 論理削除除外のうえで全期間の関連取引（登録決済手段の支出・直接支出・収入・口座間振替・投資受入）を二重計上なく抽出し、精算済み実績行は現在残高起点で時系列逆算して確定差引残高を、未精算予定行は現在残高起点で順次加減算して予定見込み残高を算出し、指定月フィルタ＆1行合計グルーピング（`credit_card` / 即時決済 / 資金フロー種別）と内訳配列・期間サマリーを生成。
+
+### 3. 変更理由
+- 次段階の `GET /api/accounts/ledger`（Phase 19.2）および口座タブ「口座・ウォレット別出納（通帳ビュー）」UI（Phase 19.3）、ならびに回帰単体テスト（Phase 19.4）の基盤となる会計集計ロジックを、既存取引 API と完全整合した純粋関数として分離実装するため。
+
+### 4. 影響範囲・検証結果
+- 追加・更新ファイル: `src/types/index.ts`, `src/lib/account-ledger-helpers.ts`（新規）, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全25ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`raw.unsafe` 使用 0件、終了コード 0）
+  - `npx tsx scripts/test-recurring-unit.ts`: 全テスト合格（終了コード 0）
+  - `npx tsx scripts/test-credit-card-schedule-unit.ts`: 全テスト合格（終了コード 0）
+  - Scratch 動作確認スクリプト（`verify-ledger-helpers.ts`）: 1行合計グルーピング、現在残高起点逆算、クレカ引き落とし予定見込み残高、現金デフォルト口座フォールバック、論理削除除外の全アサーション合格（終了コード 0）
+  - ※本タスク（19.1）は型定義および純粋関数ヘルパーのみの追加であり、API/DB/UI の変更を伴わないためローカル開発サーバーでの E2E 総合テストは API・UI 実装フェーズ（19.2〜19.4）で実施予定。
+
 ## [2026-12-02] 【Phase 18.3】クレジットカード月毎スケジュール単体テスト追加・引き落とし日計算タイムゾーンバグ修正・仕様書同期
 
 ### 1. 概要

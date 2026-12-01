@@ -267,3 +267,76 @@ export interface RecurringTemplateItem {
   updatedAt?: string;
 }
 
+export type AccountLedgerFlowType =
+  | "credit_card"
+  | "debit_card"
+  | "direct_debit"
+  | "qr_code"
+  | "cash"
+  | "direct_expense"
+  | "income"
+  | "transfer_out"
+  | "transfer_in";
+
+export type AccountLedgerDirection = "in" | "out";
+
+export interface AccountLedgerItemDetail {
+  id: string;
+  date: string;
+  effectiveDate: string;
+  type: "expense" | "income" | "transfer";
+  amount: number;
+  shopName?: string | null;
+  categoryName?: string | null;
+  categoryIcon?: string | null;
+  categoryColor?: string | null;
+  counterpartyAccountName?: string | null;
+  note?: string | null;
+  isSettled: boolean;
+}
+
+export interface AccountLedgerRow {
+  groupKey: string;
+  effectiveDate: string;
+  flowType: AccountLedgerFlowType;
+  direction: AccountLedgerDirection;
+  isSettled: boolean;
+  label: string;
+  subLabel: string;
+  paymentMethodId?: string | null;
+  paymentMethodType?: PaymentMethodItem["type"] | null;
+  totalAmount: number;
+  itemCount: number;
+  balanceAfter: number;
+  isProjectedBalance: boolean;
+  items: AccountLedgerItemDetail[];
+}
+
+export interface AccountLedgerSummary {
+  settledInTotal: number;
+  settledOutTotal: number;
+  scheduledInTotal: number;
+  scheduledOutTotal: number;
+  netSettled: number;
+  projectedEndBalance: number;
+}
+
+export interface AccountLedgerAccountInfo {
+  id: string;
+  name: string;
+  type: AccountItem["type"];
+  icon?: string | null;
+  color?: string | null;
+  balance: number;
+  reservedAmount: number;
+  availableBalance: number;
+}
+
+export interface AccountLedgerResponse {
+  account: AccountLedgerAccountInfo;
+  month: string;
+  summary: AccountLedgerSummary;
+  rows: AccountLedgerRow[];
+}
+
+

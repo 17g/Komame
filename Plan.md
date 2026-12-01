@@ -463,7 +463,7 @@
 
 ## Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
 
-- [ ] **19.1 型定義 & 口座別出納集計・グルーピング・残高逆算ヘルパーの実装 (`src/types/index.ts`, `src/lib/account-ledger-helpers.ts`)**:
+- [x] **19.1 型定義 & 口座別出納集計・グルーピング・残高逆算ヘルパーの実装 (`src/types/index.ts`, `src/lib/account-ledger-helpers.ts`)**:
   - `src/types/index.ts`: 口座別出納 API レスポンスおよびUI用の型定義（`AccountLedgerItemDetail`, `AccountLedgerRow`, `AccountLedgerSummary`, `AccountLedgerResponse`）を追加する。
   - `src/lib/account-ledger-helpers.ts`（新規）:
     - 対象口座に紐付く取引の串刺し抽出（`payment_methods.sourceAccountId`・`fromAccountId`・`toAccountId`、および現金・QRのデフォルト口座フォールバックを既存会計ロジックと統一し、二重計上を防止）。
