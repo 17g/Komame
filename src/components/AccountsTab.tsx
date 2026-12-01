@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AccountItem, AccountReservationItem, PaymentMethodItem } from "@/types";
 import { formatCurrency, getPaymentMethodTypeLabel } from "@/lib/utils";
 import { Plus, Lock, ArrowRightLeft, CreditCard, Landmark, Palette, Edit2 } from "lucide-react";
@@ -8,6 +8,7 @@ import { AddAccountModal } from "./AddAccountModal";
 import { EditAccountModal } from "./EditAccountModal";
 import { EditReservationModal } from "./EditReservationModal";
 import { EditPaymentMethodModal } from "./EditPaymentMethodModal";
+import { AccountLedgerSection } from "./AccountLedgerSection";
 import { HelpTooltip } from "./HelpTooltip";
 import { useTranslation } from "@/lib/i18n";
 
@@ -39,6 +40,16 @@ export function AccountsTab({
   const [selectedAccForEdit, setSelectedAccForEdit] = useState<AccountItem | null>(null);
   const [selectedResForEdit, setSelectedResForEdit] = useState<AccountReservationItem | null>(null);
   const [selectedPmForEdit, setSelectedPmForEdit] = useState<PaymentMethodItem | null>(null);
+
+  const ledgerRefreshKey = useMemo(
+    () =>
+      [
+        accounts.map((a) => `${a.id}:${a.balance}:${a.reservedAmount ?? 0}`).join(","),
+        reservations.map((r) => `${r.id}:${r.amount}`).join(","),
+        paymentMethods.map((p) => `${p.id}:${p.sourceAccountId ?? ""}:${p.type}`).join(","),
+      ].join("|"),
+    [accounts, reservations, paymentMethods]
+  );
 
   const handleOpenAccountModal = (tab: "account" | "payment_method") => {
     setModalInitialTab(tab);
@@ -310,6 +321,13 @@ export function AccountsTab({
           ))}
         </div>
       </div>
+
+      {/* 口座・ウォレット別出納（通帳ビュー） */}
+      <AccountLedgerSection
+        accounts={accounts}
+        refreshKey={ledgerRefreshKey}
+        onTriggerToast={onTriggerToast}
+      />
 
       {/* 新規登録モーダル */}
       <AddAccountModal

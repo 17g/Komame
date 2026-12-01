@@ -474,7 +474,7 @@
   - `GET /api/accounts/ledger?accountId=...&month=YYYY-MM` を実装する。
   - `getCurrentSession()` による認証・テナントスキーマ解決、`accountId` 必須検証・存在確認（未存在時は `404 Not Found`）、`month` フォーマット検証（省略時はサーバー現在月 `YYYY-MM`）。
   - 対象口座の貯蓄ロック合計（`reservedAmount`）・実質利用可能残高（`availableBalance`）、全決済手段（過去履歴維持のため論理削除済み含む）、費目マスター、論理削除されていない明細を取得し、`src/lib/account-ledger-helpers.ts` により通帳ビュー構造（`account`, `month`, `summary`, `rows`）を組み立てて返却する。
-- [ ] **19.3 口座タブ内「口座・ウォレット別出納（通帳ビュー）」UI の実装 (`src/components/AccountLedgerSection.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
+- [x] **19.3 口座タブ内「口座・ウォレット別出納（通帳ビュー）」UI の実装 (`src/components/AccountLedgerSection.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
   - `src/lib/i18n.ts`: 口座・ウォレット別出納セクション用の日英翻訳キーを追加する。
   - `src/components/AccountLedgerSection.tsx`（新規）:
     - 口座・ウォレット切替UI（横スクロールピル／セレクト）、月別切替ナビゲーション（`< 前月` / `YYYY年MM月` / `翌月 >` / 当月へ戻る）、並び順トグル（`昇順（通帳順）` / `降順`、デフォルトは銀行通帳に合わせた日付昇順）。
