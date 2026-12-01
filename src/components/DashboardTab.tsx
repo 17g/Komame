@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { formatCurrency, calculateWithdrawalDate } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
+import { summarizeAllCreditCards } from "@/lib/credit-card-helpers";
 import { AccountItem, TransactionItem, PaymentMethodItem } from "@/types";
 import {
   Lock,
@@ -14,9 +15,22 @@ import {
   ShieldCheck,
   PieChart,
   Wallet,
-  CreditCard,
+  CheckCheck,
+  X,
 } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
+
+function formatScheduleMonthLabel(yearMonth: string, language: string): string {
+  const [yyyy, mm] = yearMonth.split("-");
+  if (!yyyy || !mm) return yearMonth;
+  return language === "ja" ? `${yyyy}年${Number(mm)}月` : `${yyyy}-${mm}`;
+}
+
+function formatShortMonthDay(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${Number(parts[1])}/${Number(parts[2])}`;
+}
 
 interface DashboardTabProps {
   accounts: AccountItem[];
@@ -24,6 +38,18 @@ interface DashboardTabProps {
   paymentMethods?: PaymentMethodItem[];
   onOpenRegister: () => void;
   onOpenAllTransactions: () => void;
+  onRefresh?: () => Promise<void> | void;
+  onTriggerToast?: (msg: string) => void;
+}
+
+interface CardSettleTarget {
+  paymentMethodId: string;
+  paymentMethodName: string;
+  sourceAccountName: string | null;
+  withdrawalDate: string | null;
+  yearMonthLabel: string | null;
+  count: number;
+  amount: number;
 }
 
 export function DashboardTab({
@@ -32,9 +58,50 @@ export function DashboardTab({
   paymentMethods = [],
   onOpenRegister,
   onOpenAllTransactions,
+  onRefresh,
+  onTriggerToast,
 }: DashboardTabProps) {
   const { t, language } = useTranslation();
   const [selectedCardIdx, setSelectedCardIdx] = useState(0);
+  const [settleTarget, setSettleTarget] = useState<CardSettleTarget | null>(null);
+  const [settleDeductBalance, setSettleDeductBalance] = useState(true);
+  const [isSettling, setIsSettling] = useState(false);
+
+  const openSettleModal = (target: CardSettleTarget) => {
+    setSettleTarget(target);
+    setSettleDeductBalance(true);
+  };
+
+  const handleExecuteSettle = async () => {
+    if (!settleTarget || isSettling) return;
+    setIsSettling(true);
+    try {
+      const payload: Record<string, unknown> = {
+        paymentMethodId: settleTarget.paymentMethodId,
+        deductBalance: settleDeductBalance,
+      };
+      if (settleTarget.withdrawalDate) {
+        payload.scheduledWithdrawalDate = settleTarget.withdrawalDate;
+      }
+      const res = await fetch("/api/transactions/settle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onTriggerToast?.(data.error || "引き落とし確定処理に失敗しました。");
+        return;
+      }
+      setSettleTarget(null);
+      onTriggerToast?.(data.message || "引き落としを精算済みに更新しました。");
+      await onRefresh?.();
+    } catch {
+      onTriggerToast?.("通信エラーが発生しました。");
+    } finally {
+      setIsSettling(false);
+    }
+  };
 
   // 1. 総資産と実質利用可能額の集計
   const totalAssets = accounts.reduce((sum, a) => sum + a.balance, 0);
@@ -42,108 +109,21 @@ export function DashboardTab({
   const availableBalance = totalAssets - totalReserved;
 
   // 2. クレジットカード決済手段の抽出
-  const creditCards = (paymentMethods || []).filter(
-    (pm) => pm.type === "credit_card" && pm.isActive
+  const creditCards = useMemo(
+    () => (paymentMethods || []).filter((pm) => pm.type === "credit_card" && pm.isActive),
+    [paymentMethods]
   );
 
-  // 3. 各クレジットカードの未精算明細と次回引き落とし予定額の動的集計
-  const cardSummaries = creditCards.map((pm) => {
-    const cardUnsettledTxs = transactions.filter(
-      (t) =>
-        !t.isSettled &&
-        t.type === "expense" &&
-        (t.paymentMethodId === pm.id || (!t.paymentMethodId && t.paymentMethodName === pm.name))
-    );
-
-    const totalAmount = cardUnsettledTxs.reduce((sum, t) => sum + t.amount, 0);
-
-    // 引き落とし日特定
-    const validDates = cardUnsettledTxs
-      .map((t) => t.scheduledWithdrawalDate)
-      .filter((d): d is string => !!d)
-      .sort();
-
-    let nextWithdrawalDate = validDates[0] || null;
-
-    if (!nextWithdrawalDate) {
-      const todayStr = new Date().toISOString().split("T")[0];
-      nextWithdrawalDate = calculateWithdrawalDate(
-        todayStr,
-        pm.closingDay ?? 99,
-        pm.withdrawalDay ?? 27,
-        pm.withdrawalMonthOffset ?? 1
-      );
-    }
-
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const targetDate = new Date(nextWithdrawalDate);
-    targetDate.setHours(0, 0, 0, 0);
-    const diffDays = Math.round((targetDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-
-    // 引き落とし元口座の特定
-    const sourceAccount = accounts.find((a) => a.id === pm.sourceAccountId);
-    const accountBalance = sourceAccount?.balance ?? 0;
-    const accountReserved = sourceAccount?.reservedAmount ?? 0;
-    const accountAvailable = accountBalance - accountReserved;
-
-    // 3段階シグナル判定
-    // sufficient (充足): 引き落とし元口座の実質利用可能残高 >= 予定額
-    // warning (注意): 引き落とし元口座の総残高 >= 予定額 だが 実質利用可能残高 < 予定額 (貯蓄ロック取崩しが必要)
-    // shortage (不足): 引き落とし元口座の総残高 < 予定額 (口座資金自体が不足)
-    let signal: "sufficient" | "warning" | "shortage" = "sufficient";
-    let shortageAmount = 0;
-
-    if (totalAmount > 0) {
-      if (sourceAccount) {
-        if (accountAvailable >= totalAmount) {
-          signal = "sufficient";
-        } else if (accountBalance >= totalAmount) {
-          signal = "warning";
-          shortageAmount = totalAmount - accountAvailable;
-        } else {
-          signal = "shortage";
-          shortageAmount = totalAmount - accountBalance;
-        }
-      } else {
-        // 口座未設定時は全体の availableBalance で判定
-        if (availableBalance >= totalAmount) {
-          signal = "sufficient";
-        } else if (totalAssets >= totalAmount) {
-          signal = "warning";
-          shortageAmount = totalAmount - availableBalance;
-        } else {
-          signal = "shortage";
-          shortageAmount = totalAmount - totalAssets;
-        }
-      }
-    }
-
-    return {
-      paymentMethod: pm,
-      unsettledCount: cardUnsettledTxs.length,
-      totalAmount,
-      nextWithdrawalDate,
-      diffDays,
-      sourceAccount,
-      accountBalance,
-      accountAvailable,
-      signal,
-      shortageAmount,
-    };
-  });
-
-  // クレカ全体の未精算総額
-  const totalCardSettlements = cardSummaries.reduce((sum, c) => sum + c.totalAmount, 0);
-
-  // 全体シグナル (最も危険度の高いシグナルを採用)
-  const overallSignal: "sufficient" | "warning" | "shortage" = cardSummaries.some(
-    (c) => c.signal === "shortage"
-  )
-    ? "shortage"
-    : cardSummaries.some((c) => c.signal === "warning")
-    ? "warning"
-    : "sufficient";
+  // 3. 各クレジットカードの未精算明細・月毎引き落とし予定額・累積残高ベース過不足の動的集計
+  const { cardSummaries, totalCardSettlements, overallSignal } = useMemo(
+    () =>
+      summarizeAllCreditCards({
+        paymentMethods,
+        transactions,
+        accounts,
+      }),
+    [paymentMethods, transactions, accounts]
+  );
 
   // 現在表示対象のカード情報
   const activeCardIdx = Math.min(selectedCardIdx, Math.max(0, cardSummaries.length - 1));
@@ -311,15 +291,15 @@ export function DashboardTab({
             ) : overallSignal === "warning" ? (
               <span
                 className="flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 px-2 py-0.5 rounded-full shrink-0"
-                title="貯蓄ロック枠の取崩しが必要です"
+                title={t.dashboard.fundsWarning}
               >
                 <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
-                注意 (貯蓄枠取崩)
+                {t.dashboard.fundsWarning}
               </span>
             ) : (
               <span
                 className="flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300 px-2 py-0.5 rounded-full shrink-0"
-                title="口座残高が不足しています"
+                title={t.dashboard.fundsShortage}
               >
                 <AlertCircle className="w-3 h-3 text-rose-600 shrink-0" />
                 {t.dashboard.fundsShortage}
@@ -327,7 +307,7 @@ export function DashboardTab({
             )}
           </div>
 
-          {/* メイン詳細部 */}
+          {/* メイン詳細部 (上部サマリー & 中部月毎一覧) */}
           {activeCardSummary ? (
             <div className="my-2">
               <div className="flex items-center justify-between text-xs text-content-muted">
@@ -335,7 +315,7 @@ export function DashboardTab({
                   {activeCardSummary.paymentMethod.name}
                   {activeCardSummary.sourceAccount
                     ? ` (${activeCardSummary.sourceAccount.name})`
-                    : " (引落口座未設定)"}
+                    : ` (${t.dashboard.unlinkedAccount})`}
                 </span>
                 {cardSummaries.length > 1 && (
                   <span className="text-[10px] text-content-subtle shrink-0">
@@ -344,32 +324,192 @@ export function DashboardTab({
                 )}
               </div>
 
-              <div className="font-display text-2xl font-extrabold text-content-main mt-0.5 flex items-baseline gap-2">
+              <div className="font-display text-2xl font-extrabold text-content-main mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span>{formatCurrency(activeCardSummary.totalAmount)}</span>
                 {cardSummaries.length > 1 &&
                   totalCardSettlements !== activeCardSummary.totalAmount && (
                     <span className="text-[11px] font-medium text-content-muted">
-                      (全カード計: {formatCurrency(totalCardSettlements)})
+                      ({t.dashboard.allCardsTotalLabel}: {formatCurrency(totalCardSettlements)})
                     </span>
                   )}
               </div>
 
               {/* 口座突合状態の補助テキスト */}
-              {activeCardSummary.totalAmount > 0 && activeCardSummary.sourceAccount && (
+              {activeCardSummary.totalAmount > 0 ? (
                 <div className="text-[11px] mt-1">
                   {activeCardSummary.signal === "sufficient" ? (
                     <span className="text-emerald-700 dark:text-emerald-400">
-                      利用可能残高 {formatCurrency(activeCardSummary.accountAvailable)} (原資充足)
+                      {language === "ja"
+                        ? `${
+                            activeCardSummary.isUsingHouseholdFallback
+                              ? "世帯利用可能残高"
+                              : "利用可能残高"
+                          } ${formatCurrency(activeCardSummary.comparisonAvailable)} (${
+                            t.dashboard.scheduleSufficient
+                          })`
+                        : `${
+                            activeCardSummary.isUsingHouseholdFallback
+                              ? "Household available"
+                              : "Available"
+                          }: ${formatCurrency(activeCardSummary.comparisonAvailable)} (${
+                            t.dashboard.scheduleSufficient
+                          })`}
                     </span>
                   ) : activeCardSummary.signal === "warning" ? (
                     <span className="text-amber-700 dark:text-amber-400">
-                      総残高は充足。貯蓄ロック枠からあと <b>{formatCurrency(activeCardSummary.shortageAmount)}</b> の充当が必要
+                      {language === "ja" ? (
+                        <>
+                          総残高は充足。貯蓄ロック枠からあと{" "}
+                          <b>{formatCurrency(activeCardSummary.shortageAmount)}</b> の充当が必要
+                        </>
+                      ) : (
+                        <>
+                          Total balance ok;{" "}
+                          <b>{formatCurrency(activeCardSummary.shortageAmount)}</b> needed from
+                          savings
+                        </>
+                      )}
                     </span>
                   ) : (
                     <span className="text-rose-600 dark:text-rose-400 font-semibold">
-                      口座残高があと <b>{formatCurrency(activeCardSummary.shortageAmount)}</b> 不足しています
+                      {language === "ja" ? (
+                        <>
+                          {activeCardSummary.isUsingHouseholdFallback
+                            ? "世帯総残高があと "
+                            : "口座残高があと "}
+                          <b>{formatCurrency(activeCardSummary.shortageAmount)}</b> 不足しています
+                        </>
+                      ) : (
+                        <>
+                          Short by <b>{formatCurrency(activeCardSummary.shortageAmount)}</b>
+                        </>
+                      )}
                     </span>
                   )}
+                  {activeCardSummary.isUsingHouseholdFallback && (
+                    <span className="ml-1 text-[10px] text-content-subtle">
+                      ({t.dashboard.householdFallbackNote})
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] text-content-muted mt-1">
+                  {t.dashboard.noUnsettledCardUsage}
+                </p>
+              )}
+
+              {/* 中部: 選択中カードの月毎引き落とし予定一覧 (累積残高ベース) */}
+              {activeCardSummary.monthlySchedules.length > 0 && (
+                <div className="mt-2.5 pt-2 border-t border-border/50">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-content-muted mb-1.5">
+                    <span>{t.dashboard.monthlyScheduleTitle}</span>
+                    <span>
+                      {language === "ja"
+                        ? `${activeCardSummary.monthlySchedules.length}ヶ月分`
+                        : `${activeCardSummary.monthlySchedules.length} mo`}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                    {activeCardSummary.monthlySchedules.map((schedule) => {
+                      const signalBadgeClass =
+                        schedule.signal === "shortage"
+                          ? "text-rose-700 bg-rose-100 dark:bg-rose-950/50 dark:text-rose-300"
+                          : schedule.signal === "warning"
+                          ? "text-amber-800 bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300"
+                          : "text-emerald-700 bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300";
+
+                      const rowBorderClass =
+                        schedule.signal === "shortage"
+                          ? "border-rose-200/80 dark:border-rose-900/50"
+                          : schedule.signal === "warning"
+                          ? "border-amber-200/80 dark:border-amber-900/50"
+                          : "border-border/70";
+
+                      return (
+                        <div
+                          key={schedule.yearMonth}
+                          className={`px-2.5 py-1.5 rounded-xl bg-app-surface/90 border ${rowBorderClass} flex flex-col gap-0.5`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-bold text-content-main shrink-0">
+                                {formatScheduleMonthLabel(schedule.yearMonth, language)}
+                              </span>
+                              <span className="text-[10px] text-content-subtle truncate">
+                                ({formatShortMonthDay(schedule.withdrawalDate)}
+                                {language === "ja" ? "引落" : ""})
+                              </span>
+                              {schedule.isNearestMonth && (
+                                <span className="text-[9px] font-bold px-1.5 py-[1px] rounded-full bg-primary-light text-primary border border-primary-border shrink-0">
+                                  {t.dashboard.nearestMonthBadge}
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-display font-extrabold text-content-main shrink-0">
+                              {formatCurrency(schedule.amount)}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[10px]">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-content-muted">
+                                {language === "ja"
+                                  ? `${schedule.count}件`
+                                  : `${schedule.count} ${schedule.count === 1 ? "item" : "items"}`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSettleModal({
+                                    paymentMethodId: activeCardSummary.paymentMethod.id,
+                                    paymentMethodName: activeCardSummary.paymentMethod.name,
+                                    sourceAccountName: activeCardSummary.sourceAccount?.name ?? null,
+                                    withdrawalDate: schedule.withdrawalDate,
+                                    yearMonthLabel: formatScheduleMonthLabel(
+                                      schedule.yearMonth,
+                                      language
+                                    ),
+                                    count: schedule.count,
+                                    amount: schedule.amount,
+                                  })
+                                }
+                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-primary-light hover:bg-primary/15 text-primary border border-primary-border font-bold transition-colors cursor-pointer"
+                                title={
+                                  language === "ja"
+                                    ? "この月の引き落としを手動で確定精算"
+                                    : "Mark this month's withdrawal as settled"
+                                }
+                              >
+                                <CheckCheck className="w-2.5 h-2.5" />
+                                <span>{language === "ja" ? "精算確定" : "Settle"}</span>
+                              </button>
+                            </div>
+                            <span
+                              className={`font-bold px-1.5 py-0.5 rounded-full truncate ${signalBadgeClass}`}
+                            >
+                              {schedule.signal === "sufficient"
+                                ? t.dashboard.scheduleSufficient
+                                : schedule.signal === "warning"
+                                ? language === "ja"
+                                  ? `${t.dashboard.scheduleWarningPrefix} ${formatCurrency(
+                                      schedule.shortageAmount
+                                    )} ${t.dashboard.scheduleWarningSuffix}`
+                                  : `${t.dashboard.scheduleWarningPrefix} ${formatCurrency(
+                                      schedule.shortageAmount
+                                    )}`
+                                : language === "ja"
+                                ? `${t.dashboard.scheduleShortagePrefix} ${formatCurrency(
+                                    schedule.shortageAmount
+                                  )} ${t.dashboard.scheduleShortageSuffix}`
+                                : `${t.dashboard.scheduleShortagePrefix} ${formatCurrency(
+                                    schedule.shortageAmount
+                                  )}`}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -380,8 +520,8 @@ export function DashboardTab({
               </div>
               <p className="text-xs text-content-muted mt-1">
                 {creditCards.length === 0
-                  ? "クレジットカード未登録"
-                  : "未精算のカード利用はありません"}
+                  ? t.dashboard.noCreditCardRegistered
+                  : t.dashboard.noUnsettledCardUsage}
               </p>
             </div>
           )}
@@ -393,23 +533,63 @@ export function DashboardTab({
                 <>
                   <span>
                     {activeCardSummary.diffDays === 0 ? (
-                      <b className="text-primary">本日引き落とし日</b>
+                      <b className="text-primary">
+                        {language === "ja" ? "本日引き落とし日" : "Withdrawal due today"}
+                      </b>
                     ) : activeCardSummary.diffDays > 0 ? (
-                      <>
-                        口座引落まであと <b>{activeCardSummary.diffDays}日</b> (
-                        {activeCardSummary.nextWithdrawalDate})
-                      </>
+                      language === "ja" ? (
+                        <>
+                          口座引落まであと <b>{activeCardSummary.diffDays}日</b> (
+                          {activeCardSummary.nextWithdrawalDate})
+                        </>
+                      ) : (
+                        <>
+                          Due in <b>{activeCardSummary.diffDays}d</b> (
+                          {activeCardSummary.nextWithdrawalDate})
+                        </>
+                      )
                     ) : (
                       <span className="text-rose-600 font-semibold">
-                        引落予定日経過 ({Math.abs(activeCardSummary.diffDays)}日前:{" "}
-                        {activeCardSummary.nextWithdrawalDate})
+                        {language === "ja"
+                          ? `引落予定日経過 (${Math.abs(activeCardSummary.diffDays)}日前: ${
+                              activeCardSummary.nextWithdrawalDate
+                            })`
+                          : `Past due (${Math.abs(activeCardSummary.diffDays)}d ago: ${
+                              activeCardSummary.nextWithdrawalDate
+                            })`}
                       </span>
                     )}
                   </span>
-                  <span>未精算 {activeCardSummary.unsettledCount}件</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span>
+                      {language === "ja"
+                        ? `未精算 ${activeCardSummary.unsettledCount}件`
+                        : `${activeCardSummary.unsettledCount} unsettled`}
+                    </span>
+                    {activeCardSummary.unsettledCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openSettleModal({
+                            paymentMethodId: activeCardSummary.paymentMethod.id,
+                            paymentMethodName: activeCardSummary.paymentMethod.name,
+                            sourceAccountName: activeCardSummary.sourceAccount?.name ?? null,
+                            withdrawalDate: null,
+                            yearMonthLabel: null,
+                            count: activeCardSummary.unsettledCount,
+                            amount: activeCardSummary.totalAmount,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-primary text-white hover:opacity-90 font-bold text-[10px] transition-opacity cursor-pointer"
+                      >
+                        <CheckCheck className="w-3 h-3" />
+                        <span>{language === "ja" ? "引き落とし確定" : "Settle All"}</span>
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
-                <span>引き落とし予定なし</span>
+                <span>{language === "ja" ? "引き落とし予定なし" : "No scheduled withdrawals"}</span>
               )}
             </div>
 
@@ -688,6 +868,177 @@ export function DashboardTab({
         </div>
 
       </div>
+
+      {/* クレジットカード引き落とし手動確定（精算）確認モーダル */}
+      {settleTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="card-settle-modal-title"
+        >
+          <div className="w-full max-w-md bg-app-surface border border-border rounded-2xl shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCheck className="w-5 h-5 text-primary" />
+                <h3
+                  id="card-settle-modal-title"
+                  className="text-sm font-extrabold text-content-main"
+                >
+                  {language === "ja" ? "カード引き落としの確定精算" : "Confirm Card Settlement"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isSettling && setSettleTarget(null)}
+                className="p-1 rounded-lg text-content-muted hover:text-content-main hover:bg-app-subtle transition-colors cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="p-3.5 rounded-xl bg-app-subtle border border-border space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-content-muted">
+                    {language === "ja" ? "対象カード" : "Card"}
+                  </span>
+                  <span className="font-bold text-content-main">
+                    {settleTarget.paymentMethodName}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-content-muted">
+                    {language === "ja" ? "対象範囲" : "Scope"}
+                  </span>
+                  <span className="font-bold text-content-main">
+                    {settleTarget.withdrawalDate
+                      ? `${settleTarget.yearMonthLabel ?? ""} (${settleTarget.withdrawalDate})`
+                      : language === "ja"
+                      ? "未精算明細すべて"
+                      : "All unsettled items"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-content-muted">
+                    {language === "ja" ? "対象件数 / 合計額" : "Items / Total"}
+                  </span>
+                  <span className="font-display font-extrabold text-sm text-content-main">
+                    {settleTarget.count}
+                    {language === "ja" ? "件" : " items"} / {formatCurrency(settleTarget.amount)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-content-muted">
+                    {language === "ja" ? "引落元口座" : "Source Account"}
+                  </span>
+                  <span className="font-semibold text-content-main">
+                    {settleTarget.sourceAccountName ||
+                      (language === "ja" ? "未設定（残高変更なし）" : "Not linked")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-bold text-content-main">
+                  {language === "ja" ? "口座残高への反映方法" : "Balance Update Mode"}
+                </div>
+
+                <label
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
+                    settleDeductBalance
+                      ? "bg-primary-light/60 border-primary-border"
+                      : "bg-app-surface border-border hover:bg-app-subtle"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="settleDeductBalance"
+                    checked={settleDeductBalance}
+                    onChange={() => setSettleDeductBalance(true)}
+                    className="mt-0.5 accent-primary"
+                  />
+                  <div>
+                    <div className="font-bold text-content-main">
+                      {language === "ja"
+                        ? "口座残高から減額して精算済みにする（推奨）"
+                        : "Deduct from account balance & mark settled (Recommended)"}
+                    </div>
+                    <p className="text-[11px] text-content-muted mt-0.5">
+                      {language === "ja"
+                        ? "引き落とし元口座の残高から合計額を差し引き、対象明細を精算済みにします。"
+                        : "Subtracts the total from the linked account and marks transactions as settled."}
+                    </p>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-colors ${
+                    !settleDeductBalance
+                      ? "bg-primary-light/60 border-primary-border"
+                      : "bg-app-surface border-border hover:bg-app-subtle"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="settleDeductBalance"
+                    checked={!settleDeductBalance}
+                    onChange={() => setSettleDeductBalance(false)}
+                    className="mt-0.5 accent-primary"
+                  />
+                  <div>
+                    <div className="font-bold text-content-main">
+                      {language === "ja"
+                        ? "口座残高は変更せず精算済みにする"
+                        : "Mark settled without changing balance"}
+                    </div>
+                    <p className="text-[11px] text-content-muted mt-0.5">
+                      {language === "ja"
+                        ? "すでに手動で口座残高を実残高へ調整済みの場合はこちらを選択してください。"
+                        : "Choose this if you have already adjusted the account balance manually."}
+                    </p>
+                  </div>
+                </label>
+              </div>
+
+              <p className="text-[11px] text-content-subtle">
+                {language === "ja"
+                  ? "※ この操作は監査ログに記録され、24時間以内であれば管理タブのリバートから取り消せます。"
+                  : "* Recorded in audit logs and reversible within 24 hours via checkpoint revert."}
+              </p>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-border bg-app-subtle/60 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={isSettling}
+                onClick={() => setSettleTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-content-muted hover:text-content-main hover:bg-border/50 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {language === "ja" ? "キャンセル" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={isSettling}
+                onClick={handleExecuteSettle}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-primary text-white hover:opacity-90 transition-opacity flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                <span>
+                  {isSettling
+                    ? language === "ja"
+                      ? "精算処理中..."
+                      : "Settling..."
+                    : language === "ja"
+                    ? "精算を確定する"
+                    : "Confirm Settlement"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

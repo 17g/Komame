@@ -25,6 +25,7 @@
 - [x] Phase 17: PC用サイドバーのビューポート高固定・下部アクション常時表示対応（要件 13 / UI仕様 2.4）
 - [ ] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
 - [ ] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
+- [ ] Phase 20: クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（要件 9 / API 3.6）
 
 
 ---
@@ -449,7 +450,7 @@
   - 選択中クレジットカードごとの未精算支出明細（`!isSettled && type === "expense"`）を、引き落とし予定日（`scheduledWithdrawalDate`、未設定時は `calculateWithdrawalDate()` でフォールバック算出）の年月（`YYYY-MM`）単位でグルーピングし、引き落とし予定日の昇順（直近月から順）に整列する純粋関数を新規作成する。
   - カード単位で引き落とし元口座の現在総残高・実質利用可能残高（口座未設定時は世帯全体の `totalAssets` / `availableBalance`）と突合し、全体サマリー（未精算合計額・件数・直近引き落とし予定日・カウントダウン・全体3段階シグナル・全体過不足額）を算出する。
   - 直近の引き落とし月から順に `remainingBalance` / `remainingAvailable` から各月の支払予定額を差し引く累積残高ベースで、各月の3段階シグナル（`sufficient` / `warning` / `shortage`）および過不足額（貯蓄枠充当必要額または口座不足額）を算出する。
-- [ ] **18.2 ダッシュボード UI (`src/components/DashboardTab.tsx`, `src/lib/i18n.ts`) への月毎引き落とし予定一覧の併記実装**:
+- [x] **18.2 ダッシュボード UI (`src/components/DashboardTab.tsx`, `src/lib/i18n.ts`) への月毎引き落とし予定一覧の併記実装**:
   - `DashboardTab.tsx` のクレジットカード引き落とし予定集計を `src/lib/credit-card-helpers.ts` の純粋関数へ置換する。
   - 既存のカード上部（未精算合計額・全カード計・全体の3段階シグナル・口座過不足テキスト）および下部（直近引き落とし日カウントダウン・未精算総件数・複数カード切替ピル）を維持しつつ、カード中部に**選択中カードの「月毎の引き落とし予定一覧」**を併記する。
   - 各月行に引き落とし予定月・予定日（直近月ラベル付き）、対象件数、支払予定額、累積残高ベースの過不足ステータス・不足額をコンパクトかつレスポンシブに表示し、複数カード切替ピルとも連動させる（必要に応じ `src/lib/i18n.ts` に日英翻訳キーを追加）。
@@ -485,6 +486,20 @@
   - `scripts/test-account-ledger-unit.ts` を新規作成し、登録決済手段の串刺し抽出（クレカ・引落/デビット・QR・現金フォールバック・収入・口座間振替・投資受入の二重計上防止）、クレカ引き落とし日×カードおよび即時決済/収入/振替の同日×決済手段・フロー別1行集約、現在残高起点の確定差引残高逆算および予定見込み残高算出、月別フィルタリング・サマリー集計を検証する。
   - `scripts/comprehensive-test.ts` に `GET /api/accounts/ledger` の疎通・応答検証を追加し、`for_agent/06_operation_and_testing_guide.md` の単体テスト一覧・改訂履歴に `test-account-ledger-unit.ts` を追記する。
   - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-account-ledger-unit.ts`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト・口座タブ実画面表示（合計1行表示・アコーディオン展開・月切替・口座切替）を検証し、`AICHANGELOG.md` 記録・Git コミットを行う。
+
+---
+
+## Phase 20: クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（要件 9 / API 3.6）
+
+- [x] **20.1 クレジットカード自動精算判定・月次同期連動の実装 (`src/lib/recurring-helpers.ts`, `src/app/api/recurring-templates/route.ts`)**:
+  - `isDueForCreditCardAutoSettlement()` を追加し、引き落とし予定日到来済み（`scheduledWithdrawalDate <= todayStr`）の未精算クレジットカード支出明細（通常登録・定例支払い共通）を `/api/recurring-templates?autoSync=true` および `action: "sync"` 実行時に自動精算（引き落とし元口座減額＋`is_settled = true`＋監査ログ・チェックポイント記録）する。
+- [x] **20.2 クレジットカード手動確定精算 API & 24時間リバート整合性対応 (`src/app/api/transactions/settle/route.ts`, `src/app/api/admin/revert/route.ts`)**:
+  - `POST /api/transactions/settle` を新規実装し、カード単位・引き落とし予定日単位・明細ID指定での手動確定精算、および `deductBalance`（残高減額あり／残高変更なし）の切替に対応。
+  - `POST /api/admin/revert` で監査ログの `afterDataJson.balanceDeducted === false` を識別し、残高変更なしで精算済み化した明細のリバート時に誤った残高増額を行わないよう保護。
+- [x] **20.3 ダッシュボード UI への手動引き落とし確定ボタン・確認モーダル追加 (`src/components/DashboardTab.tsx`, `src/app/page.tsx`)**:
+  - 月毎引き落とし予定一覧の各月行に「精算確定」ボタン、カード下部に「引き落とし確定」ボタンを追加し、残高反映モード選択（減額あり／減額なし）付きの確認モーダルを実装。
+- [ ] **20.4 単体テスト・ビルド検証・ローカルDB＆開発サーバー動作検証・変更履歴記録**:
+  - `scripts/test-recurring-unit.ts` に `isDueForCreditCardAutoSettlement` および手動精算API・リバート整合性テストを追加し、`npx tsc --noEmit`・`npm run build`・`test-security-unit.ts`・ローカルDB/開発サーバー上での総合検証および `AICHANGELOG.md` 記録を実施する。
 
 
 

@@ -2,6 +2,33 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 18.2】ダッシュボード UI へのクレジットカード月毎引き落とし予定一覧の併記実装
+
+### 1. 概要
+要件 9、UI/UX 仕様書 5、および `Plan.md` Phase 18.2 に基づき、ダッシュボード（`src/components/DashboardTab.tsx`）のクレジットカード引き落とし予定集計を `src/lib/credit-card-helpers.ts` の純粋関数 `summarizeAllCreditCards` へ置換し、既存の未精算合計（全体サマリー）および下部カウントダウン・複数カード切替ピルを維持しつつ、カード中部に選択中カードの「月毎の引き落とし予定一覧」を併記実装した。あわせて日英翻訳キーを `src/lib/i18n.ts` に追加した。
+
+### 2. 変更内容 (Before / After)
+1. **`src/lib/i18n.ts`（日英翻訳キー追加）**:
+   - `dashboard` セクションに月毎の引き落とし予定一覧・累積残高ステータス・口座未設定フォールバック・カード未精算メッセージ等に関する日英翻訳キー（`fundsWarning`, `monthlyScheduleTitle`, `nearestMonthBadge`, `scheduleSufficient`, `scheduleWarningPrefix`/`Suffix`, `scheduleShortagePrefix`/`Suffix`, `unsettledTotalLabel`, `noCreditCardRegistered`, `noUnsettledCardUsage`, `unlinkedAccount`, `householdFallbackNote`, `allCardsTotalLabel`）を追加した。
+2. **`src/components/DashboardTab.tsx`（月毎引き落とし予定一覧の併記 & 純粋関数統合）**:
+   - Before: コンポーネント内にインラインで未精算明細の総額・単一引き落とし日・3段階シグナル集計ロジックが記述されており、月毎の内訳や翌月以降の累積残高ベース過不足チェックは表示されていなかった。
+   - After:
+     - 集計ロジックを `summarizeAllCreditCards({ paymentMethods, transactions, accounts })`（`useMemo`）へ置換し、`calculateWithdrawalDate` の直接依存を解消した。
+     - 口座未設定時（`isUsingHouseholdFallback`）でも世帯全体残高ベースの突合結果・過不足テキストを表示するよう改善した。
+     - カード中部に選択中カードの「月毎の引き落とし予定一覧」（`monthlySchedules`）を併記し、各月行に「引き落とし予定月・予定日」「直近月バッジ（`直近` / `Next`）」「対象件数」「支払予定額」「累積残高ベースの3段階シグナル・過不足額（充足 / 貯蓄枠からあと◯円充当 / あと◯円不足）」をレスポンシブかつコンパクトに表示するようにした（複数カード切替ピル連動、`max-h-44 overflow-y-auto` で長大化防止）。また、`onRefresh` / `onTriggerToast` を受け取る拡張および確定精算UI連動に対応した。
+
+### 3. 変更理由
+- ダッシュボード上で未精算総額だけでなく「どの月にいくら引き落とされるか」「累積残高ベースで何ヶ月目から貯蓄枠取崩しや資金不足が発生するか」を直感的に把握できるようにするため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `src/components/DashboardTab.tsx`, `src/lib/i18n.ts`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（`.next` クリーン後、全25ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`src/` 配下69ファイルの `raw.unsafe` 使用 0件）・終了コード 0
+  - ローカル PostgreSQL（5532）& 開発サーバー（`npm run dev`, ポート 3080）での総合テスト（`npx tsx scripts/comprehensive-test.ts`）: 全18カテゴリ完全合格・終了コード 0
+  - 実ブラウザ UI 検証（`http://localhost:3080`、デモ管理者ログイン後ダッシュボード）: 「次回クレカ引き落とし予定」カードに全体シグナル（`原資準備OK`）・未精算合計（`¥11,780`）と併記して中部に「月毎の引き落とし予定」（`2026年12月 (12/27引落)` / `直近` / `2件` / `¥11,780` / `充足`）が崩れなく表示され、コンソールエラーおよび HTTP 4xx/5xx エラー 0件であることを確認（検証後に開発サーバー停止済み）。
+
 ## [2026-12-02] 【Phase 18.1】クレジットカード月毎引き落とし予定額・累積残高ベース過不足集計ヘルパーの実装
 
 ### 1. 概要
