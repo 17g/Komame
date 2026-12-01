@@ -2,6 +2,32 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 19.2】口座・ウォレット別出納（通帳ビュー）API (`GET /api/accounts/ledger`) の新規実装
+
+### 1. 概要
+`Plan.md` Phase 19.2 および API 仕様 2.5 に基づき、口座・ウォレット別の通帳ビューデータを返却する `GET /api/accounts/ledger` エンドポイント（`src/app/api/accounts/ledger/route.ts`）を新規実装した。
+
+### 2. 変更内容 (Before / After)
+1. **口座・ウォレット別出納 API の新規作成 (`src/app/api/accounts/ledger/route.ts`)**:
+   - Before: `GET /api/accounts/ledger` エンドポイントが存在しなかった。
+   - After: 以下の処理を実装した。
+     - `getCurrentSession()` による認証検証およびテナント DB スキーマ解決（未認証時は `401`）。
+     - クエリパラメータ `accountId` 必須チェック（未指定時は `400`）および `month` 検証（省略時は JST 現在月 `YYYY-MM`、不正形式時は `400`）。
+     - 世帯内の口座一覧取得による対象口座の存在確認（未存在時は `404`）および相手先口座名・デフォルト口座解決。
+     - 対象口座の貯蓄ロック（`account_reservations`）合計から `reservedAmount` と `availableBalance` を算出し、全決済手段（過去履歴維持のため論理削除済み含む）、費目マスター、論理削除されていない明細を取得して `buildAccountLedger()` により `{ account, month, summary, rows }` レスポンスを生成・返却。
+
+### 3. 変更理由
+- 次段階の口座タブ内「口座・ウォレット別出納（通帳ビュー）」UI（Phase 19.3）および回帰単体テスト・総合テスト拡充（Phase 19.4）から呼び出すサーバーサイドAPIを提供するため。
+
+### 4. 影響範囲・検証結果
+- 追加・更新ファイル: `src/app/api/accounts/ledger/route.ts`（新規）, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全26ルート Standalone 本番ビルド成功、`/api/accounts/ledger` 含む）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`raw.unsafe` 使用 0件、終了コード 0）
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）上での `npx tsx scripts/comprehensive-test.ts`: 全18カテゴリ合格（終了コード 0）
+  - Scratch 実疎通・境界値検証（`verify-ledger-api.ts`）: 未認証 `401`、`accountId` 省略 `400`、不正 `month` `400`、未存在 `accountId` `404`、実在複数口座での `200` 応答および `summary`/`rows`/`availableBalance` 整合性すべて合格（終了コード 0）
+
 ## [2026-12-02] 【Phase 19.1】口座・ウォレット別出納（通帳ビュー）の型定義 & 集計・グルーピング・残高逆算ヘルパーの実装
 
 ### 1. 概要

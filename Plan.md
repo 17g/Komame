@@ -470,7 +470,7 @@
     - 基準日付（`effectiveDate`: クレカ支出および未精算定例支払い予定は `scheduledWithdrawalDate`［未設定クレカは締め日・引き落とし日・月オフセットから算出］、その他は `date`）と入出金方向（`in` / `out`）の解決。
     - 現在残高（`account.balance`）を起点とした全期間精算済み取引からの取引後確定差引残高の逆算、および未精算予定明細の順次加減算による予定見込み残高（`isProjectedBalance: true`）の算出。
     - 指定月（`YYYY-MM`）フィルタリングと1行合計グルーピング（クレカ: `基準日 × paymentMethodId × isSettled`、即時決済: `基準日 × paymentMethodId × isSettled`、直接の収入・口座間振替: `基準日 × flowType × isSettled`）、個別内訳配列生成、および期間サマリー算出を行う純粋関数を実装する。
-- [ ] **19.2 口座・ウォレット別出納 API の新規実装 (`src/app/api/accounts/ledger/route.ts`)**:
+- [x] **19.2 口座・ウォレット別出納 API の新規実装 (`src/app/api/accounts/ledger/route.ts`)**:
   - `GET /api/accounts/ledger?accountId=...&month=YYYY-MM` を実装する。
   - `getCurrentSession()` による認証・テナントスキーマ解決、`accountId` 必須検証・存在確認（未存在時は `404 Not Found`）、`month` フォーマット検証（省略時はサーバー現在月 `YYYY-MM`）。
   - 対象口座の貯蓄ロック合計（`reservedAmount`）・実質利用可能残高（`availableBalance`）、全決済手段（過去履歴維持のため論理削除済み含む）、費目マスター、論理削除されていない明細を取得し、`src/lib/account-ledger-helpers.ts` により通帳ビュー構造（`account`, `month`, `summary`, `rows`）を組み立てて返却する。
