@@ -2,6 +2,31 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-02] 【Phase 18.1】クレジットカード月毎引き落とし予定額・累積残高ベース過不足集計ヘルパーの実装
+
+### 1. 概要
+要件 9、UI/UX 仕様書 5、および `Plan.md` Phase 18.1 に基づき、クレジットカードごとの未精算支出明細を引き落とし予定年月（`YYYY-MM`）単位でグルーピングし、引き落とし元口座（未設定時は世帯全体残高）の残高から直近月順に支払予定額を差し引く累積残高ベースで、全体サマリーおよび月毎の3段階シグナル（`sufficient` / `warning` / `shortage`）・過不足額を算出する純粋関数モジュール `src/lib/credit-card-helpers.ts` を新規作成した。
+
+### 2. 変更内容 (Before / After)
+1. **`src/lib/credit-card-helpers.ts`（新規作成）**:
+   - Before: クレジットカードの未精算集計・引き落とし元口座との3段階シグナル判定ロジックは `DashboardTab.tsx` 内にインライン実装されており、カードごとの全体合計のみを算出して月毎のグルーピングや累積残高ベースの過不足判定には未対応だった。
+   - After:
+     - `resolveTransactionWithdrawalDate`: 明細の `scheduledWithdrawalDate`（未設定時は `calculateWithdrawalDate()` によるフォールバック算出）を解決する純粋関数を実装。
+     - `evaluateFundingStatus`: 支払予定額・口座総残高・実質利用可能残高から3段階シグナル（`sufficient` / `warning` / `shortage`）および過不足額（貯蓄枠充当必要額または口座不足額）を算出する共通ヘルパーを実装。
+     - `summarizeCreditCardSettlement`: 単一カードの未精算支出明細を `YYYY-MM` 単位でグルーピング・引き落とし予定日昇順ソートし、全体サマリー（未精算合計額・件数・直近引き落とし日・カウントダウン・全体シグナル）と、直近月から順に `remainingBalance` / `remainingAvailable` を減算しながら判定する累積残高ベースの月毎スケジュール（`monthlySchedules`）を算出。口座未設定時は世帯全体の `totalAssets` / `availableBalance` をフォールバック使用する。
+     - `summarizeAllCreditCards`: 世帯内の有効な全クレジットカードを一括集計し、全カード合計予定額（`totalCardSettlements`）および全体最悪シグナル（`overallSignal`）を算出。
+
+### 3. 変更理由
+- 翌月以降の引き落とし予定を含めた月毎の引き落とし予定額および累積残高ベースの過不足チェックを、UI（`DashboardTab.tsx`）および単体テストから再利用・検証可能な純粋関数として分離するため（Phase 18.2 のUI統合および Phase 18.3 の単体テスト追加の基盤）。
+
+### 4. 影響範囲・検証結果
+- 新規作成・更新ファイル: `src/lib/credit-card-helpers.ts`（新規）, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全24ルート・Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-security-unit.ts`: 全テスト合格（`raw.unsafe` 0件）・終了コード 0
+  - `npm run db:up` & `npx tsx scripts/comprehensive-test.ts`（ポート 5532 / 3080）: 全18カテゴリ完全合格・終了コード 0（検証後に開発サーバー停止済み）
+
 ## [2026-11-23] 【運用ドキュメント追加】本番環境アップデート手順書（Phase 16〜17 適用）の作成
 
 ### 1. 概要

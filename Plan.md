@@ -23,6 +23,8 @@
 - [x] Phase 15: 定例支払い（月次固定費・振替）テンプレート管理 & 自動支払い予定明細追加機能の実装（要件 2-8）
 - [x] Phase 16: 口座・決済手段種別の表示名称変更（「デビットカード」→「引落・デビットカード」）（要件 8, 10, 11 / UI仕様 5.1）
 - [x] Phase 17: PC用サイドバーのビューポート高固定・下部アクション常時表示対応（要件 13 / UI仕様 2.4）
+- [ ] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
+- [ ] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
 
 
 ---
@@ -438,6 +440,51 @@
     - 下部フッター領域（ユーザー情報・CSVダウンロードボタン・ログアウトボタン）に `shrink-0` を設定し、常にサイドバー下端へ固定表示されてメイン画面のスクロール不要で即座にアクセスできるようにする。
   - `src/app/page.tsx`: 親Flexコンテナのレイアウト設定がサイドバーの `sticky top-0` および高さ固定と競合しないことを確認・調整する。
   - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト（`npx tsx scripts/comprehensive-test.ts`）・PC画面（長尺スクロール時および縦幅縮小時）の実画面動作検証を実施し、`AICHANGELOG.md` 記録・Git コミットを行う。
+
+---
+
+## Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
+
+- [x] **18.1 クレジットカード月毎引き落とし予定額・累積残高ベース過不足集計ヘルパーの実装 (`src/lib/credit-card-helpers.ts`)**:
+  - 選択中クレジットカードごとの未精算支出明細（`!isSettled && type === "expense"`）を、引き落とし予定日（`scheduledWithdrawalDate`、未設定時は `calculateWithdrawalDate()` でフォールバック算出）の年月（`YYYY-MM`）単位でグルーピングし、引き落とし予定日の昇順（直近月から順）に整列する純粋関数を新規作成する。
+  - カード単位で引き落とし元口座の現在総残高・実質利用可能残高（口座未設定時は世帯全体の `totalAssets` / `availableBalance`）と突合し、全体サマリー（未精算合計額・件数・直近引き落とし予定日・カウントダウン・全体3段階シグナル・全体過不足額）を算出する。
+  - 直近の引き落とし月から順に `remainingBalance` / `remainingAvailable` から各月の支払予定額を差し引く累積残高ベースで、各月の3段階シグナル（`sufficient` / `warning` / `shortage`）および過不足額（貯蓄枠充当必要額または口座不足額）を算出する。
+- [ ] **18.2 ダッシュボード UI (`src/components/DashboardTab.tsx`, `src/lib/i18n.ts`) への月毎引き落とし予定一覧の併記実装**:
+  - `DashboardTab.tsx` のクレジットカード引き落とし予定集計を `src/lib/credit-card-helpers.ts` の純粋関数へ置換する。
+  - 既存のカード上部（未精算合計額・全カード計・全体の3段階シグナル・口座過不足テキスト）および下部（直近引き落とし日カウントダウン・未精算総件数・複数カード切替ピル）を維持しつつ、カード中部に**選択中カードの「月毎の引き落とし予定一覧」**を併記する。
+  - 各月行に引き落とし予定月・予定日（直近月ラベル付き）、対象件数、支払予定額、累積残高ベースの過不足ステータス・不足額をコンパクトかつレスポンシブに表示し、複数カード切替ピルとも連動させる（必要に応じ `src/lib/i18n.ts` に日英翻訳キーを追加）。
+- [ ] **18.3 単体テストの作成・総合テスト & 実画面検証・仕様書同期・変更履歴記録 (`scripts/test-credit-card-schedule-unit.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
+  - `scripts/test-credit-card-schedule-unit.ts` を新規作成し、複数月グルーピング・昇順ソート、累積残高ベースの3段階シグナル判定（直近月充足→翌月注意/不足、直近月から不足、全月充足、各月不足額合計と全体不足額の一致）、口座未設定フォールバック、複数カード独立比較、および `scheduledWithdrawalDate` 未設定時のフォールバック算出を検証する。
+  - `for_agent/06_operation_and_testing_guide.md` の単体テスト一覧および改訂履歴に `test-credit-card-schedule-unit.ts` を追記する。
+  - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-credit-card-schedule-unit.ts`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト（`npx tsx scripts/comprehensive-test.ts`）・ダッシュボード実画面表示確認を実施し、`AICHANGELOG.md` 記録・Git コミットを行う。
+
+---
+
+## Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
+
+- [ ] **19.1 型定義 & 口座別出納集計・グルーピング・残高逆算ヘルパーの実装 (`src/types/index.ts`, `src/lib/account-ledger-helpers.ts`)**:
+  - `src/types/index.ts`: 口座別出納 API レスポンスおよびUI用の型定義（`AccountLedgerItemDetail`, `AccountLedgerRow`, `AccountLedgerSummary`, `AccountLedgerResponse`）を追加する。
+  - `src/lib/account-ledger-helpers.ts`（新規）:
+    - 対象口座に紐付く取引の串刺し抽出（`payment_methods.sourceAccountId`・`fromAccountId`・`toAccountId`、および現金・QRのデフォルト口座フォールバックを既存会計ロジックと統一し、二重計上を防止）。
+    - 基準日付（`effectiveDate`: クレカ支出および未精算定例支払い予定は `scheduledWithdrawalDate`［未設定クレカは締め日・引き落とし日・月オフセットから算出］、その他は `date`）と入出金方向（`in` / `out`）の解決。
+    - 現在残高（`account.balance`）を起点とした全期間精算済み取引からの取引後確定差引残高の逆算、および未精算予定明細の順次加減算による予定見込み残高（`isProjectedBalance: true`）の算出。
+    - 指定月（`YYYY-MM`）フィルタリングと1行合計グルーピング（クレカ: `基準日 × paymentMethodId × isSettled`、即時決済: `基準日 × paymentMethodId × isSettled`、直接の収入・口座間振替: `基準日 × flowType × isSettled`）、個別内訳配列生成、および期間サマリー算出を行う純粋関数を実装する。
+- [ ] **19.2 口座・ウォレット別出納 API の新規実装 (`src/app/api/accounts/ledger/route.ts`)**:
+  - `GET /api/accounts/ledger?accountId=...&month=YYYY-MM` を実装する。
+  - `getCurrentSession()` による認証・テナントスキーマ解決、`accountId` 必須検証・存在確認（未存在時は `404 Not Found`）、`month` フォーマット検証（省略時はサーバー現在月 `YYYY-MM`）。
+  - 対象口座の貯蓄ロック合計（`reservedAmount`）・実質利用可能残高（`availableBalance`）、全決済手段（過去履歴維持のため論理削除済み含む）、費目マスター、論理削除されていない明細を取得し、`src/lib/account-ledger-helpers.ts` により通帳ビュー構造（`account`, `month`, `summary`, `rows`）を組み立てて返却する。
+- [ ] **19.3 口座タブ内「口座・ウォレット別出納（通帳ビュー）」UI の実装 (`src/components/AccountLedgerSection.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
+  - `src/lib/i18n.ts`: 口座・ウォレット別出納セクション用の日英翻訳キーを追加する。
+  - `src/components/AccountLedgerSection.tsx`（新規）:
+    - 口座・ウォレット切替UI（横スクロールピル／セレクト）、月別切替ナビゲーション（`< 前月` / `YYYY年MM月` / `翌月 >` / 当月へ戻る）、並び順トグル（`昇順（通帳順）` / `降順`、デフォルトは銀行通帳に合わせた日付昇順）。
+    - 期間サマリーバー（現在残高・実質利用可能残高・当月入金合計［実績］・当月出金合計［実績］・当月支払/引落予定合計［未精算］）。
+    - 1行合計行（基準日、決済手段・資金フロー名、種別・`精算済`/`予定`バッジ、件数バッジ、入出金額、確定差引残高／予定残高［マイナス見込み時は赤色警告］、展開シェブロン）および行クリック/タップによる**アコーディオン内訳パネル**（利用日、店舗・相手先口座名、費目アイコン・名称バッジ、簡易メモ、個別金額）。
+    - PC通帳風カラムレイアウト＆スマホ向け2段コンパクトレスポンシブ対応、ローディング状態・0件時の空状態表示。
+  - `src/components/AccountsTab.tsx`: 「口座・ウォレット別出納」セクションを組み込み、口座一覧や更新イベントとも連動させる。
+- [ ] **19.4 単体テスト作成・総合テスト & 実画面動作検証・仕様書同期・変更履歴記録 (`scripts/test-account-ledger-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
+  - `scripts/test-account-ledger-unit.ts` を新規作成し、登録決済手段の串刺し抽出（クレカ・引落/デビット・QR・現金フォールバック・収入・口座間振替・投資受入の二重計上防止）、クレカ引き落とし日×カードおよび即時決済/収入/振替の同日×決済手段・フロー別1行集約、現在残高起点の確定差引残高逆算および予定見込み残高算出、月別フィルタリング・サマリー集計を検証する。
+  - `scripts/comprehensive-test.ts` に `GET /api/accounts/ledger` の疎通・応答検証を追加し、`for_agent/06_operation_and_testing_guide.md` の単体テスト一覧・改訂履歴に `test-account-ledger-unit.ts` を追記する。
+  - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-account-ledger-unit.ts`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト・口座タブ実画面表示（合計1行表示・アコーディオン展開・月切替・口座切替）を検証し、`AICHANGELOG.md` 記録・Git コミットを行う。
 
 
 
