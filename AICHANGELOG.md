@@ -2,6 +2,35 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 21.4】クレジットカード締め日・引き落とし日自由入力の単体テスト・総合テスト拡充 & 実画面動作検証・仕様書同期
+
+### 1. 概要
+`Plan.md` Phase 21.4 に基づき、`scripts/test-payment-method-unit.ts` へクレジットカード日付・月オフセット境界値検証・小の月末日丸め・表示フォーマット・自由入力UI/API静的検査を追加し、`scripts/comprehensive-test.ts` へカテゴリ20（任意日登録・更新・不正値 `400` 拒否）を追加した。型チェック・本番ビルド・単体テスト・ローカルDB＆開発サーバーでの総合テスト・実画面ブラウザ検証をすべて通過させ、`for_agent/06_operation_and_testing_guide.md` を同期して Phase 21 を完了とした。
+
+### 2. 変更内容 (Before / After)
+1. **単体テスト拡充 (`scripts/test-payment-method-unit.ts`)**:
+   - Before: Phase 16 の決済手段種別表示ラベル・正規化・`PAYMENT_METHOD_TYPE_OPTIONS` および UI 静的検査のみをカバー。
+   - After: `parseValidCreditCardDay`（`1〜31` / `99` 正常値・`0`/`32`/`98`/`100`/小数/負数/非数値等の異常系）、`parseValidWithdrawalMonthOffset`（`0`/`1`/`2` 正常値・異常系）、`calculateWithdrawalDate` の小の月末日丸め（平年2月・閏年2月・4月・締め超過繰り越し・`offset=0/2`・`99` 月末）、`formatCreditCardDay` / `formatWithdrawalMonthOffset` / プリセット定数、`isPresetCreditCardDay` / `validateCustomCreditCardDay`、および `CreditCardDayField.tsx` / `AccountsTab.tsx` / `AddAccountModal.tsx` / `EditPaymentMethodModal.tsx` / `src/app/api/accounts/route.ts` の静的コード検査を追加。
+2. **総合テスト拡充 (`scripts/comprehensive-test.ts`)**:
+   - Before: 全19カテゴリまでで、クレジットカード任意日登録・更新・不正値拒否の E2E API 検証が未収録。
+   - After: カテゴリ20「クレジットカード締め日・引き落とし日 自由入力・バリデーションテスト」を追加。任意日（`closingDay: 25, withdrawalDay: 31, withdrawalMonthOffset: 2`）での登録・`GET /api/accounts` 確認、`31 / 25 / offset=0` への更新・永続化確認、不正値（`0`, `32`, `98`, `15.5`, `offset=3`）の `POST` / `PUT` `400 Bad Request` 拒否、`type` 省略時 `PUT` バイパス防止、`99`（月末）更新およびクリーンアップを網羅。
+3. **仕様書・進捗同期 (`for_agent/06_operation_and_testing_guide.md`, `Plan.md`)**:
+   - `for_agent/06_operation_and_testing_guide.md` の単体テスト説明と改訂履歴を更新。
+   - `Plan.md` の Phase 21 サマリーおよびタスク 21.4 を `[x]` に更新。
+
+### 3. 変更理由
+- Phase 21 で実装したクレジットカード締め日・引き落とし日自由入力対応およびカード表記補正について、回帰防止のための自動テスト（単体・総合）を恒久的に組み込み、仕様書と進捗記録を最新化するため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `scripts/test-payment-method-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: Exit Code 0
+  - `npm run build`: Exit Code 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-payment-method-unit.ts`: Exit Code 0
+  - `npx tsx scripts/test-security-unit.ts`: Exit Code 0（`raw.unsafe` 0件）
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): 全20カテゴリ完全合格（Exit Code 0）
+  - 実画面ブラウザ検証（`http://localhost:3080` / 口座タブ）: 既存カード表記（`締め日: 月末` / `引き落とし: 翌月27日`）、登録モーダルで自由入力 `32` 入力時のエラー阻止（`締め日は1〜31の整数で入力してください。`）、`25 / 翌々月 / 31` 登録後のカード表記（`締め日: 25日` / `引き落とし: 翌々月31日`）、編集モーダルの自動「自由入力」復元、`月末 / 翌月 / 月末` 更新後の表記（`締め日: 月末` / `引き落とし: 翌月月末`）、削除クリーンアップまで全9ステップ合格・コンソールエラーなし・表示崩れなし（検証後に開発サーバー停止済み）
+
 ## [2026-12-19] 【Phase 21.3】クレジットカード締め日・引き落とし日のハイブリッド自由入力UI & 決済手段カード表記補正
 
 ### 1. 概要

@@ -77,7 +77,7 @@ npx tsx scripts/test-goals-unit.ts
 # 定例支払い (テンプレート入力検証・クレカ規定日連動・翌日サイクル算出・冪等性・自動精算判定) 単体テスト
 npx tsx scripts/test-recurring-unit.ts
 
-# 決済手段種別表示ラベル・正規化 (引落・デビットカード統一・direct_debit互換) 単体テスト
+# 決済手段種別表示ラベル・正規化・クレジットカード日付設定 (引落・デビットカード統一・direct_debit互換・任意日バリデーション・小の月末日丸め・自由入力UI静的検査) 単体テスト
 npx tsx scripts/test-payment-method-unit.ts
 
 # PC用サイドバー ビューポート高固定・上部内部スクロール・下部アクション常時固定 静的レイアウト検証
@@ -141,6 +141,8 @@ docker compose --env-file .env.production -f docker-compose.prod.yml exec app np
 
 ## 4. 改訂履歴
 
+- **2026-12-19**: Phase 21.4 に伴い、`test-payment-method-unit.ts` のクレジットカード日付バリデーション・小の月末日丸め・表示フォーマット・自由入力UI静的検査への拡充、および `comprehensive-test.ts` カテゴリ20（任意日登録・更新、不正値 `400` 拒否）の追加を反映。
+- **2026-12-19**: 全体レビューに伴い、`test-account-ledger-unit.ts` の口座専用通帳モーダル構成・操作役割分離向け検査更新および `comprehensive-test.ts` の多口座環境安定化を反映。
 - **2026-12-02**: 単体テスト一覧に口座・ウォレット別出納（通帳ビュー）単体テスト（`test-account-ledger-unit.ts`）を追加。
 - **2026-12-02**: 単体テスト一覧にクレジットカード月毎引き落とし予定額・累積残高ベース過不足チェック単体テスト（`test-credit-card-schedule-unit.ts`）を追加。
 - **2026-11-23**: 単体テスト一覧に PC 用サイドバー ビューポート高固定・下部アクション常時固定レイアウト検証（`test-sidebar-layout-unit.ts`）を追加。

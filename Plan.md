@@ -26,7 +26,7 @@
 - [x] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
 - [x] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
 - [x] Phase 20: クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（要件 9 / API 3.6）
-- [ ] Phase 21: クレジットカード締め日・引き落とし日の自由入力対応 & 決済手段カード表記補正（要件 8, 10 / API 2.2, 2.3 / UI仕様 5.3）
+- [x] Phase 21: クレジットカード締め日・引き落とし日の自由入力対応 & 決済手段カード表記補正（要件 8, 10 / API 2.2, 2.3 / UI仕様 5.3）
 
 
 ---
@@ -533,7 +533,7 @@
   - `src/components/AddAccountModal.tsx` および `src/components/EditPaymentMethodModal.tsx` に共通入力UIを組み込み、選択肢の統一・送信時 `1〜31` 整数範囲バリデーション（エラー表示で保存防止）・小の月末日丸めのヘルプ案内を実装する。
   - `src/components/AccountsTab.tsx`（および `src/lib/i18n.ts`）の決済手段カード下部表記を補正し、`closingDay === 99` / `withdrawalDay === 99` の「月末」表示および `withdrawalMonthOffset`（当月／翌月／翌々月）連動表示に対応する。
 
-- [ ] **21.4 単体テスト拡充・総合テスト・実画面動作検証・仕様書同期・変更履歴記録 (`scripts/test-payment-method-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
+- [x] **21.4 単体テスト拡充・総合テスト・実画面動作検証・仕様書同期・変更履歴記録 (`scripts/test-payment-method-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
   - `scripts/test-payment-method-unit.ts` に `parseValidCreditCardDay` / `parseValidWithdrawalMonthOffset` の境界値・異常系テスト、`calculateWithdrawalDate` の 29〜31日小の月末日丸めテスト、表示フォーマット検証、および UI 共通部品の静的検査を追加・実行する。
   - `scripts/comprehensive-test.ts` に任意日（例: `25日` や `31日`）での決済手段登録・更新および不正値（`0`, `32`）`400` 拒否検証を追加する。
   - `npx tsc --noEmit`、`npm run build`、`npx tsx scripts/test-payment-method-unit.ts`、`npx tsx scripts/test-security-unit.ts`、およびローカル PostgreSQL (5532) & 開発サーバー (3080) での `comprehensive-test.ts`・実画面動作検証（登録・編集モーダルの自由入力・カード表記）を実施し、`for_agent/06_operation_and_testing_guide.md` と `AICHANGELOG.md` を更新して Git コミットを行う。

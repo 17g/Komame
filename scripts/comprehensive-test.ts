@@ -1654,8 +1654,145 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
   await apiFetch(`/api/accounts?id=${encodeURIComponent(ledgerCardId)}&actionType=payment_method`, { method: "DELETE" });
   await apiFetch(`/api/accounts?id=${encodeURIComponent(ledgerAccId)}&actionType=account`, { method: "DELETE" });
 
+  // 20. クレジットカード締め日・引き落とし日の自由入力 & バリデーション検証 (Phase 21)
+  console.log("\n--- 20. クレジットカード締め日・引き落とし日 自由入力・バリデーションテスト ---");
+
+  // 20.1 任意日 (25日締め / 翌々月 / 31日引落) での新規登録 & 取得値確認
+  const customCardRes = await apiFetch("/api/accounts", {
+    method: "POST",
+    body: JSON.stringify({
+      actionType: "payment_method",
+      name: "自由入力テストカード",
+      type: "credit_card",
+      sourceAccountId: mainBank.id,
+      closingDay: 25,
+      withdrawalDay: 31,
+      withdrawalMonthOffset: 2,
+    }),
+  });
+  assert(
+    customCardRes.ok && !!customCardRes.json?.id,
+    "任意日クレジットカード登録成功 (締め日: 25日 / 翌々月 / 引き落とし日: 31日)"
+  );
+  const customCardId = customCardRes.json.id;
+
+  const accAfterCustomCard = await apiFetch("/api/accounts");
+  const createdCustomCard = accAfterCustomCard.json?.paymentMethods?.find(
+    (p: any) => p.id === customCardId
+  );
+  assert(
+    !!createdCustomCard &&
+      createdCustomCard.closingDay === 25 &&
+      createdCustomCard.withdrawalDay === 31 &&
+      createdCustomCard.withdrawalMonthOffset === 2,
+    "登録した任意日設定 (25 / 31 / offset=2) が GET /api/accounts で正しく取得できることを確認"
+  );
+
+  // 20.2 任意日更新 (31日締め / 当月 / 25日引落) & 月末 (99) への更新確認
+  const updateCustomCardRes = await apiFetch("/api/accounts", {
+    method: "PUT",
+    body: JSON.stringify({
+      actionType: "payment_method",
+      id: customCardId,
+      name: "自由入力テストカード（更新後）",
+      type: "credit_card",
+      sourceAccountId: mainBank.id,
+      closingDay: 31,
+      withdrawalDay: 25,
+      withdrawalMonthOffset: 0,
+    }),
+  });
+  assert(updateCustomCardRes.ok, "任意日クレジットカード更新成功 (締め日: 31日 / 当月 / 引き落とし日: 25日)");
+
+  const accAfterUpdateCustomCard = await apiFetch("/api/accounts");
+  const updatedCustomCard = accAfterUpdateCustomCard.json?.paymentMethods?.find(
+    (p: any) => p.id === customCardId
+  );
+  assert(
+    !!updatedCustomCard &&
+      updatedCustomCard.closingDay === 31 &&
+      updatedCustomCard.withdrawalDay === 25 &&
+      updatedCustomCard.withdrawalMonthOffset === 0,
+    "更新後の任意日設定 (31 / 25 / offset=0) が正しく永続化されていることを確認"
+  );
+
+  // 20.3 不正値 (0, 32, 98, 小数, offset=3) が POST / PUT で 400 Bad Request 拒否されること
+  const invalidCases = [
+    { label: "締め日=0", body: { closingDay: 0, withdrawalDay: 27, withdrawalMonthOffset: 1 } },
+    { label: "締め日=32", body: { closingDay: 32, withdrawalDay: 27, withdrawalMonthOffset: 1 } },
+    { label: "引き落とし日=0", body: { closingDay: 99, withdrawalDay: 0, withdrawalMonthOffset: 1 } },
+    { label: "引き落とし日=32", body: { closingDay: 99, withdrawalDay: 32, withdrawalMonthOffset: 1 } },
+    { label: "引き落とし日=98", body: { closingDay: 99, withdrawalDay: 98, withdrawalMonthOffset: 1 } },
+    { label: "締め日=15.5", body: { closingDay: 15.5, withdrawalDay: 27, withdrawalMonthOffset: 1 } },
+    { label: "offset=3", body: { closingDay: 99, withdrawalDay: 27, withdrawalMonthOffset: 3 } },
+  ];
+
+  for (const tc of invalidCases) {
+    const postBadRes = await apiFetch("/api/accounts", {
+      method: "POST",
+      body: JSON.stringify({
+        actionType: "payment_method",
+        name: `不正値テスト_${tc.label}`,
+        type: "credit_card",
+        sourceAccountId: mainBank.id,
+        ...tc.body,
+      }),
+    });
+    assert(
+      postBadRes.status === 400,
+      `POST 不正値 (${tc.label}) が 400 Bad Request で拒否されることを確認 (actual: ${postBadRes.status})`
+    );
+
+    const putBadRes = await apiFetch("/api/accounts", {
+      method: "PUT",
+      body: JSON.stringify({
+        actionType: "payment_method",
+        id: customCardId,
+        type: "credit_card",
+        ...tc.body,
+      }),
+    });
+    assert(
+      putBadRes.status === 400,
+      `PUT 不正値 (${tc.label}) が 400 Bad Request で拒否されることを確認 (actual: ${putBadRes.status})`
+    );
+  }
+
+  // PUT で type 省略時の既存カード判定による不正値拒否も確認
+  const putOmitTypeBadRes = await apiFetch("/api/accounts", {
+    method: "PUT",
+    body: JSON.stringify({
+      actionType: "payment_method",
+      id: customCardId,
+      closingDay: 32,
+    }),
+  });
+  assert(
+    putOmitTypeBadRes.status === 400,
+    "PUT type 省略時でも既存クレジットカードの締め日=32 が 400 で拒否されることを確認"
+  );
+
+  // 月末 (99) への更新確認
+  const updateEomRes = await apiFetch("/api/accounts", {
+    method: "PUT",
+    body: JSON.stringify({
+      actionType: "payment_method",
+      id: customCardId,
+      type: "credit_card",
+      closingDay: 99,
+      withdrawalDay: 99,
+      withdrawalMonthOffset: 1,
+    }),
+  });
+  assert(updateEomRes.ok, "月末 (99) 指定への更新成功 (PUT)");
+
+  // テスト用クレジットカードのクリーンアップ
+  await apiFetch(`/api/accounts?id=${encodeURIComponent(customCardId)}&actionType=payment_method`, {
+    method: "DELETE",
+  });
+
   console.log("\n==========================================================");
-  console.log("🎉 すべてのテスト（全19カテゴリ・口座/ウォレット別出納通帳ビュー・定例支払いテンプレート/自動同期/精算・貯蓄目標CRUD/アーカイブ・新規世帯申請/承認制・資金移動・QR逆算・CSV・CRUD・一括登録・残高整合性・管理機能）に完全合格しました！");
+  console.log("🎉 すべてのテスト（全20カテゴリ・クレカ締め日/引落日自由入力＆検証・口座/ウォレット別出納通帳ビュー・定例支払いテンプレート/自動同期/精算・貯蓄目標CRUD/アーカイブ・新規世帯申請/承認制・資金移動・QR逆算・CSV・CRUD・一括登録・残高整合性・管理機能）に完全合格しました！");
   console.log("==========================================================");
 }
 
