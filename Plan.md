@@ -525,7 +525,7 @@
   - `calculateWithdrawalDate()` における締め日の小の月丸め（`closingDay === 99 ? lastDayOfTxMonth : Math.min(closingDay, lastDayOfTxMonth)`）を統一し、`29〜31` 日指定時の小の月での末日扱いを明確化する。
   - 締め日・引き落とし日のプリセット選択肢定数（締め日: `99, 10, 15, 20`、引き落とし日: `27, 10, 26, 4, 99`）およびUI表示用フォーマットヘルパー（`99`→「月末」、`1〜31`→「◯日」、月オフセット `0/1/2`→「当月/翌月/翌々月」）を実装し、登録・編集モーダル間の選択肢定義重複を解消する。
 
-- [ ] **21.2 決済手段登録・更新 API のクレジットカード日付バリデーション強化 (`src/app/api/accounts/route.ts`)**:
+- [x] **21.2 決済手段登録・更新 API のクレジットカード日付バリデーション強化 (`src/app/api/accounts/route.ts`)**:
   - `POST /api/accounts` および `PUT /api/accounts` において、`actionType === "payment_method"` かつ `type === "credit_card"` の場合に `closingDay` / `withdrawalDay`（`1〜31` または `99`）および `withdrawalMonthOffset`（`0 | 1 | 2`）を検証し、範囲外・小数・不正値の場合は `400 Bad Request` を返却するよう実装する。
 
 - [ ] **21.3 ハイブリッド入力UIコンポーネント化・登録/編集モーダル・カード一覧表記の更新 (`src/components/CreditCardDayField.tsx`, `src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:

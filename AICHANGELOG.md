@@ -2,6 +2,34 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 21.2】決済手段登録・更新 API のクレジットカード日付バリデーション強化
+
+### 1. 概要
+`Plan.md` Phase 21.2 に基づき、`src/app/api/accounts/route.ts` の `POST` および `PUT`（`actionType === "payment_method"`）において、クレジットカード決済手段（`type === "credit_card"`）の締め日（`closingDay`）・引き落とし日（`withdrawalDay`）・引き落とし月オフセット（`withdrawalMonthOffset`）に対する厳格なバリデーションと正規化を実装した。
+
+### 2. 変更内容 (Before / After)
+1. **クレジットカード決済日バリデーション共通ヘルパーの追加 (`src/app/api/accounts/route.ts`)**:
+   - Before: `POST` / `PUT` ともに `closingDay`・`withdrawalDay`・`withdrawalMonthOffset` を無検証で DB へ保存しており、範囲外（`0`, `32`, `98`, `100` 等）・小数・空文字・非数字文字列が登録可能だった。また `POST` の `withdrawalMonthOffset || 0` により未指定時が `0`（当月）となっていた。
+   - After: `src/lib/utils.ts` の `parseValidCreditCardDay` および `parseValidWithdrawalMonthOffset` を利用する `validateCreditCardScheduleFields()` を追加し、不正値・範囲外・小数・空文字を `400 Bad Request` で拒否するようにした。
+2. **`POST /api/accounts`（決済手段新規登録）への適用**:
+   - `type === "credit_card"` の場合、`closingDay` / `withdrawalDay` は `1〜31` の整数または `99`（月末）（未指定/`null` は `null`）、`withdrawalMonthOffset` は `0 | 1 | 2` の整数（未指定/`null` はデフォルト `1`［翌月］、明示指定 `0` はそのまま保持）として検証・保存するよう改修した。
+3. **`PUT /api/accounts`（決済手段更新）への適用**:
+   - 明示的に `type === "credit_card"` が指定された場合に加え、`type` 省略の部分更新で `closingDay` / `withdrawalDay` / `withdrawalMonthOffset` のいずれかが含まれる場合にも既存レコードの `type` を照会してバリデーションバイパスを防止した。
+   - `withdrawalMonthOffset` は DB の `NOT NULL` 制約に合わせて `null` 指定も `400 Bad Request` で拒否するよう実装した。
+
+### 3. 変更理由
+- クレジットカード締め日・引き落とし日の自由入力対応（Phase 21）に伴い、`for_agent/04_api_specifications.md` セクション 2.2 / 2.3 に準拠したサーバー側入力検証とデータ整合性を担保するため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `src/app/api/accounts/route.ts`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: Exit Code 0
+  - `npm run build`: Exit Code 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-security-unit.ts`: Exit Code 0（`raw.unsafe` 0件）
+  - `npx tsx scripts/test-payment-method-unit.ts`: Exit Code 0
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）上での API バリデーション検証（POST/PUT 異常系 23ケースの `400` 拒否、任意日 `25/31/0`・文字列 `"1"/"99"`・未指定デフォルト `1`・`type` 省略部分更新・`null` クリア・`debit_card` 回帰）: 全件合格（Exit Code 0）
+  - 同環境での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): 全19カテゴリ完全合格（Exit Code 0、検証後に開発サーバー停止済み）
+
 ## [2026-12-19] 【Phase 21.1】クレジットカード締め日・引き落とし日バリデーション・算出・表記ヘルパーの実装
 
 ### 1. 概要

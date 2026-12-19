@@ -3,7 +3,96 @@ import { getCurrentSession } from "@/lib/auth";
 import { getTenantDb } from "@/db";
 import { eq, and, isNull } from "drizzle-orm";
 import { logger } from "@/lib/logger";
-import { isValidAmount, isValidBalance, parseValidAmount, parseValidBalance } from "@/lib/utils";
+import {
+  isValidAmount,
+  isValidBalance,
+  parseValidAmount,
+  parseValidBalance,
+  parseValidCreditCardDay,
+  parseValidWithdrawalMonthOffset,
+} from "@/lib/utils";
+
+/**
+ * クレジットカードの締め日・引き落とし日・引き落とし月オフセットを検証する。
+ * POST (isCreate: true) では未指定の closingDay/withdrawalDay を null、
+ * withdrawalMonthOffset をデフォルト 1（翌月）に正規化する。
+ */
+function validateCreditCardScheduleFields(
+  input: {
+    closingDay: unknown;
+    withdrawalDay: unknown;
+    withdrawalMonthOffset: unknown;
+  },
+  options: { isCreate: boolean }
+):
+  | {
+      ok: true;
+      closingDay: number | null | undefined;
+      withdrawalDay: number | null | undefined;
+      withdrawalMonthOffset: 0 | 1 | 2 | undefined;
+    }
+  | { ok: false; error: string } {
+  let validClosingDay: number | null | undefined = undefined;
+  if (input.closingDay !== undefined) {
+    if (input.closingDay === null) {
+      validClosingDay = null;
+    } else {
+      const parsed = parseValidCreditCardDay(input.closingDay);
+      if (parsed === null) {
+        return {
+          ok: false,
+          error: "締め日は1〜31の整数、または99（月末）で入力してください。",
+        };
+      }
+      validClosingDay = parsed;
+    }
+  } else if (options.isCreate) {
+    validClosingDay = null;
+  }
+
+  let validWithdrawalDay: number | null | undefined = undefined;
+  if (input.withdrawalDay !== undefined) {
+    if (input.withdrawalDay === null) {
+      validWithdrawalDay = null;
+    } else {
+      const parsed = parseValidCreditCardDay(input.withdrawalDay);
+      if (parsed === null) {
+        return {
+          ok: false,
+          error: "引き落とし日は1〜31の整数、または99（月末）で入力してください。",
+        };
+      }
+      validWithdrawalDay = parsed;
+    }
+  } else if (options.isCreate) {
+    validWithdrawalDay = null;
+  }
+
+  let validWithdrawalMonthOffset: 0 | 1 | 2 | undefined = undefined;
+  if (input.withdrawalMonthOffset !== undefined) {
+    if (options.isCreate && input.withdrawalMonthOffset === null) {
+      validWithdrawalMonthOffset = 1;
+    } else {
+      const parsed = parseValidWithdrawalMonthOffset(input.withdrawalMonthOffset);
+      if (parsed === null) {
+        return {
+          ok: false,
+          error: "引き落とし月は0（当月）・1（翌月）・2（翌々月）のいずれかで入力してください。",
+        };
+      }
+      validWithdrawalMonthOffset = parsed;
+    }
+  } else if (options.isCreate) {
+    validWithdrawalMonthOffset = 1;
+  }
+
+  return {
+    ok: true,
+    closingDay: validClosingDay,
+    withdrawalDay: validWithdrawalDay,
+    withdrawalMonthOffset: validWithdrawalMonthOffset,
+  };
+}
 
 // GET: 口座一覧 & 決済手段 & 資金色分け取得
 export async function GET() {
@@ -107,15 +196,32 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "決済手段名と種別を入力してください。" }, { status: 400 });
       }
 
+      let validatedClosingDay = closingDay !== undefined ? closingDay : null;
+      let validatedWithdrawalDay = withdrawalDay !== undefined ? withdrawalDay : null;
+      let validatedMonthOffset = withdrawalMonthOffset || 0;
+
+      if (type === "credit_card") {
+        const schedule = validateCreditCardScheduleFields(
+          { closingDay, withdrawalDay, withdrawalMonthOffset },
+          { isCreate: true }
+        );
+        if (!schedule.ok) {
+          return NextResponse.json({ error: schedule.error }, { status: 400 });
+        }
+        validatedClosingDay = schedule.closingDay;
+        validatedWithdrawalDay = schedule.withdrawalDay;
+        validatedMonthOffset = schedule.withdrawalMonthOffset ?? 1;
+      }
+
       const id = `pm_${crypto.randomUUID().replace(/-/g, "")}`;
       await db.insert(schema.paymentMethods).values({
         id,
         name,
         type,
         sourceAccountId: sourceAccountId || null,
-        closingDay: closingDay !== undefined ? closingDay : null,
-        withdrawalDay: withdrawalDay !== undefined ? withdrawalDay : null,
-        withdrawalMonthOffset: withdrawalMonthOffset || 0,
+        closingDay: validatedClosingDay,
+        withdrawalDay: validatedWithdrawalDay,
+        withdrawalMonthOffset: validatedMonthOffset,
         isActive: true,
       });
 
@@ -211,15 +317,48 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ success: true, message: "資金色分け設定を更新しました。" });
     } else if (actionType === "payment_method") {
       const { name, type, sourceAccountId, closingDay, withdrawalDay, withdrawalMonthOffset } = body;
+
+      let effectiveType = type;
+      if (
+        effectiveType === undefined &&
+        (closingDay !== undefined ||
+          withdrawalDay !== undefined ||
+          withdrawalMonthOffset !== undefined)
+      ) {
+        const [existing] = await db
+          .select({ type: schema.paymentMethods.type })
+          .from(schema.paymentMethods)
+          .where(eq(schema.paymentMethods.id, id));
+        effectiveType = existing?.type;
+      }
+
+      let validatedClosingDay = closingDay !== undefined ? closingDay : undefined;
+      let validatedWithdrawalDay = withdrawalDay !== undefined ? withdrawalDay : undefined;
+      let validatedMonthOffset =
+        withdrawalMonthOffset !== undefined ? withdrawalMonthOffset : undefined;
+
+      if (effectiveType === "credit_card") {
+        const schedule = validateCreditCardScheduleFields(
+          { closingDay, withdrawalDay, withdrawalMonthOffset },
+          { isCreate: false }
+        );
+        if (!schedule.ok) {
+          return NextResponse.json({ error: schedule.error }, { status: 400 });
+        }
+        validatedClosingDay = schedule.closingDay;
+        validatedWithdrawalDay = schedule.withdrawalDay;
+        validatedMonthOffset = schedule.withdrawalMonthOffset;
+      }
+
       await db
         .update(schema.paymentMethods)
         .set({
           name: name !== undefined ? name : undefined,
           type: type !== undefined ? type : undefined,
           sourceAccountId: sourceAccountId !== undefined ? sourceAccountId : undefined,
-          closingDay: closingDay !== undefined ? closingDay : undefined,
-          withdrawalDay: withdrawalDay !== undefined ? withdrawalDay : undefined,
-          withdrawalMonthOffset: withdrawalMonthOffset !== undefined ? withdrawalMonthOffset : undefined,
+          closingDay: validatedClosingDay,
+          withdrawalDay: validatedWithdrawalDay,
+          withdrawalMonthOffset: validatedMonthOffset,
         })
         .where(eq(schema.paymentMethods.id, id));
 
