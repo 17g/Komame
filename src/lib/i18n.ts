@@ -212,7 +212,7 @@ export const translations = {
     },
     accounts: {
       title: "🏦 口座・ウォレット一覧",
-      titleTooltip: "保有している銀行口座、電子マネー、手元現金などの資産一覧です。クリックして編集や削除が可能です。",
+      titleTooltip: "保有している銀行口座、電子マネー、手元現金などの資産一覧です。行をクリックして通帳（出納履歴）を確認、右側の編集ボタンで編集・削除が可能です。",
       addAccountBtn: "+ 口座・ウォレット追加",
       virtualSavingsTitle: "🎨 口座内の資金色分け（バーチャル貯蓄）",
       virtualSavingsTooltip: "口座から別口座へ資金を移さずに、特定の目的（車検・税金等）のためにバーチャルにロックする機能です。クリックして編集や解除が可能です。",
@@ -715,7 +715,7 @@ export const translations = {
     },
     accounts: {
       title: "🏦 Accounts & Wallets",
-      titleTooltip: "List of your bank accounts, digital wallets, cash in hand and securities. Click to edit or delete.",
+      titleTooltip: "List of your bank accounts, digital wallets, cash in hand and securities. Click a row to view its passbook ledger, or use the edit button on the right to edit or delete.",
       addAccountBtn: "+ Add Account / Wallet",
       virtualSavingsTitle: "🎨 Virtual Savings Locks (Color Coding)",
       virtualSavingsTooltip: "Lock funds virtually within an account for specific goals (car maintenance, emergency fund) without physical transfer. Click to edit or release.",

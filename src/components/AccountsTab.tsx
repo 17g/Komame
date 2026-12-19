@@ -8,7 +8,7 @@ import { AddAccountModal } from "./AddAccountModal";
 import { EditAccountModal } from "./EditAccountModal";
 import { EditReservationModal } from "./EditReservationModal";
 import { EditPaymentMethodModal } from "./EditPaymentMethodModal";
-import { AccountLedgerSection } from "./AccountLedgerSection";
+import { AccountLedgerModal } from "./AccountLedgerModal";
 import { HelpTooltip } from "./HelpTooltip";
 import { useTranslation } from "@/lib/i18n";
 
@@ -36,10 +36,19 @@ export function AccountsTab({
   const [reserveName, setReserveName] = useState("");
   const [reserveAmount, setReserveAmount] = useState("");
 
-  // 編集モーダル状態
+  // 編集・通帳モーダル状態
   const [selectedAccForEdit, setSelectedAccForEdit] = useState<AccountItem | null>(null);
+  const [selectedAccForLedger, setSelectedAccForLedger] = useState<AccountItem | null>(null);
   const [selectedResForEdit, setSelectedResForEdit] = useState<AccountReservationItem | null>(null);
   const [selectedPmForEdit, setSelectedPmForEdit] = useState<PaymentMethodItem | null>(null);
+
+  const activeLedgerAccount = useMemo(
+    () =>
+      selectedAccForLedger
+        ? accounts.find((a) => a.id === selectedAccForLedger.id) ?? selectedAccForLedger
+        : null,
+    [accounts, selectedAccForLedger]
+  );
 
   const ledgerRefreshKey = useMemo(
     () =>
@@ -112,14 +121,15 @@ export function AccountsTab({
               {accounts.map((acc) => (
                 <div
                   key={acc.id}
-                  onClick={() => setSelectedAccForEdit(acc)}
-                  className="py-3.5 flex items-center justify-between first:pt-0 last:pb-0 group hover:bg-app-subtle/50 px-2 rounded-xl transition-colors cursor-pointer"
+                  onClick={() => setSelectedAccForLedger(acc)}
+                  title={`${acc.name}${t.accounts.openLedgerAria}`}
+                  className="py-3.5 flex items-center justify-between first:pt-0 last:pb-0 group hover:bg-app-subtle/60 px-2 rounded-xl transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="text-2xl p-2 bg-app-subtle rounded-xl border border-border">{acc.icon || "🏛️"}</div>
-                    <div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="text-2xl p-2 bg-app-subtle rounded-xl border border-border shrink-0">{acc.icon || "🏛️"}</div>
+                    <div className="min-w-0">
                       <div className="text-xs font-bold text-content-main flex items-center gap-1.5">
-                        <span>{acc.name}</span>
+                        <span className="truncate">{acc.name}</span>
                       </div>
                       <div className="text-[10px] text-content-subtle mt-0.5">
                         {acc.type === "bank"
@@ -135,7 +145,7 @@ export function AccountsTab({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                     <div className="text-right">
                       <div className="font-display text-sm font-extrabold text-content-main">
                         {formatCurrency(acc.balance)}
@@ -147,9 +157,18 @@ export function AccountsTab({
                       ) : null}
                     </div>
 
-                    <div className="p-1.5 text-content-subtle group-hover:text-primary group-hover:bg-app-surface rounded-lg border border-transparent group-hover:border-border transition-all">
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedAccForEdit(acc);
+                      }}
+                      aria-label={`${acc.name} - ${t.accounts.editAccountBtn}`}
+                      title={t.accounts.editAccountBtn}
+                      className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-content-subtle hover:text-primary hover:bg-app-surface rounded-lg border border-transparent hover:border-primary/40 hover:shadow-xs transition-all cursor-pointer"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -322,9 +341,11 @@ export function AccountsTab({
         </div>
       </div>
 
-      {/* 口座・ウォレット別出納（通帳ビュー） */}
-      <AccountLedgerSection
-        accounts={accounts}
+      {/* 口座・ウォレット別出納（通帳ビュー）モーダル */}
+      <AccountLedgerModal
+        account={activeLedgerAccount}
+        isOpen={!!activeLedgerAccount}
+        onClose={() => setSelectedAccForLedger(null)}
         refreshKey={ledgerRefreshKey}
         onTriggerToast={onTriggerToast}
       />

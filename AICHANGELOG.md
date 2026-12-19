@@ -2,6 +2,37 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 19.6】口座タブの操作役割分離・通帳ダイアログ起動切替 & 旧インラインセクション削除
+
+### 1. 概要
+`Plan.md` Phase 19.6 に基づき、口座タブ（`src/components/AccountsTab.tsx`）の「口座・ウォレット一覧」において、行全体のクリック／タップで対象口座専用の通帳ビューモーダル（`AccountLedgerModal`）を開くように変更し、右側の編集用鉛筆マークを独立した `<button type="button">` として分離（`e.stopPropagation()` で従来の `EditAccountModal` を開く）した。また、常時表示していたインラインセクション `<AccountLedgerSection />` の呼び出しおよび未使用となった `src/components/AccountLedgerSection.tsx` を削除した。
+
+### 2. 変更内容 (Before / After)
+1. **口座タブの操作役割分離と通帳ダイアログ起動 (`src/components/AccountsTab.tsx`)**:
+   - Before: 「口座・ウォレット一覧」の行全体クリックで `EditAccountModal` が開き、通帳ビューは画面下部に `AccountLedgerSection` として常時インライン表示されていた。
+   - After:
+     - `selectedAccForLedger` 状態および最新 `accounts` 参照に基づく `activeLedgerAccount` を追加し、各口座行全体のクリック／タップで `<AccountLedgerModal />` を開くよう変更した。
+     - 各口座行右側の編集用鉛筆マークを独立した `<button type="button">`（`min-w-[36px] min-h-[36px]` の十分なタップ領域・独立ホバー強調・`aria-label`・`title` 付与）に変更し、`e.stopPropagation()` により行クリックへの伝播を止めて `<EditAccountModal />` のみを開くよう役割を分離した。
+     - 「登録決済手段 & 引き落とし資金フロー」下部の `<AccountLedgerSection />` を削除した。「口座内バーチャル貯蓄（資金色分け）」および「登録決済手段 & 引き落とし資金フロー」の行・カードクリック時の編集モーダル起動動作は従来通り維持している。
+2. **未使用インラインコンポーネントの削除 (`src/components/AccountLedgerSection.tsx`)**:
+   - Before: 口座タブ下部に常時表示するインライン型通帳セクション `src/components/AccountLedgerSection.tsx` が存在していた。
+   - After: モーダルダイアログ方式（`AccountLedgerModal.tsx`）への移行に伴い、不要となった `src/components/AccountLedgerSection.tsx` を削除した。
+3. **ツールチップ文言の同期 (`src/lib/i18n.ts`)**:
+   - Before: `t.accounts.titleTooltip` が「クリックして編集や削除が可能です」のままだった。
+   - After: 行クリックで通帳（出納履歴）確認、右側の編集ボタンで編集・削除が可能である旨を日英双方に反映した。
+
+### 3. 変更理由
+- `for_agent/05_ui_ux_and_design_system.md` 第5章5.2のダイアログUI仕様および `Plan.md` Phase 19.6 に準拠し、口座一覧から直感的かつ誤タップなく通帳ビュー閲覧と口座情報編集を使い分けられるようにするため。
+
+### 4. 影響範囲・検証結果
+- 更新・削除ファイル: `src/components/AccountsTab.tsx`（更新）, `src/lib/i18n.ts`（更新）, `src/components/AccountLedgerSection.tsx`（削除）, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-security-unit.ts`: 終了コード 0（全パス）
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）上での Playwright 実画面 UI 検証: 口座行クリックでの通帳モーダル起動・別口座切替非表示・閉じる操作、鉛筆ボタンでの `stopPropagation` による口座編集モーダル単独起動、インラインセクション非表示、決済手段／バーチャル貯蓄編集モーダル維持、スマホ幅表示、コンソール/ページ/5xxエラーゼロをすべて確認（終了コード 0）
+  - 総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): **全19カテゴリ完全合格（終了コード 0）**（検証後に開発サーバーを停止済み）。
+
 ## [2026-12-19] 【Phase 19.5】口座・ウォレット別出納（通帳ビュー）モーダルダイアログの作成 & テスト/マイグレーション基盤修正
 
 ### 1. 概要
