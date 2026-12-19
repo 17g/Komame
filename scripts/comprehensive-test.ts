@@ -133,7 +133,9 @@ async function runComprehensiveTest() {
 
   // 4. バーチャル貯蓄（資金色分け）CRUD & 残高ロック計算テスト
   console.log("\n--- 4. バーチャル貯蓄（資金色分け）CRUD & ロック残高計算 ---");
-  const mainBank = ctx.accounts.find((a: any) => a.type === "bank");
+  const mainBank =
+    ctx.accounts.find((a: any) => a.id === "acc-bank-01") ??
+    ctx.accounts.find((a: any) => a.type === "bank");
   assert(!!mainBank, "メイン銀行口座の存在確認");
 
   const addResRes = await apiFetch("/api/accounts", {
@@ -181,8 +183,13 @@ async function runComprehensiveTest() {
 
   // 6. 支出登録 & 即時口座残高連動テスト (現金・デビット・QR・クレカ)
   console.log("\n--- 6. 支出登録 & 口座残高連動テスト ---");
-  const cashPm = ctx.paymentMethods.find((p: any) => p.type === "cash");
-  const cashAcc = ctx.accounts.find((a: any) => a.type === "cash");
+  const cashPm =
+    ctx.paymentMethods.find((p: any) => p.type === "cash" && p.sourceAccountId === "acc-cash-01") ??
+    ctx.paymentMethods.find((p: any) => p.type === "cash");
+  const cashAcc =
+    (cashPm?.sourceAccountId
+      ? ctx.accounts.find((a: any) => a.id === cashPm.sourceAccountId)
+      : null) ?? ctx.accounts.find((a: any) => a.type === "cash");
   const initialCashBalance = cashAcc ? cashAcc.balance : 0;
   const foodCat = ctx.categories[0];
 
@@ -256,7 +263,10 @@ async function runComprehensiveTest() {
   console.log("\n--- 8. 貯蓄・投資 (NISA) 登録時の資金移動連動テスト ---");
   const nisaAcc = ctx.accounts.find((a: any) => a.type === "nisa_investment");
   const investCat = ctx.categories.find((c: any) => c.name.includes("貯蓄") || c.name.includes("投資")) || ctx.categories[0];
-  const debitPm = ctx.paymentMethods.find((p: any) => p.type === "debit_card") || ctx.paymentMethods[0];
+  const debitPm =
+    ctx.paymentMethods.find((p: any) => p.type === "debit_card" && p.sourceAccountId === mainBank.id) ||
+    ctx.paymentMethods.find((p: any) => p.type === "debit_card") ||
+    ctx.paymentMethods[0];
 
   const currentAccRes = await apiFetch("/api/accounts");
   const currentBankAcc = currentAccRes.json.accounts.find((a: any) => a.id === mainBank.id);
@@ -471,9 +481,15 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
   // 12. 同費目一括登録 (category_batch) の一括登録 & 残高・チェックポイント連携テスト
   console.log("\n--- 12. 同費目一括登録 (category_batch) の一括登録 & 残高連動テスト ---");
   const targetCategory = ctx.categories.find((c: any) => c.name.includes("食費")) || ctx.categories[0];
-  const cashPmItem = ctx.paymentMethods.find((p: any) => p.type === "cash") || ctx.paymentMethods[0];
+  const cashPmItem =
+    ctx.paymentMethods.find((p: any) => p.type === "cash" && p.sourceAccountId === "acc-cash-01") ||
+    ctx.paymentMethods.find((p: any) => p.type === "cash") ||
+    ctx.paymentMethods[0];
   const preBatchAccRes = await apiFetch("/api/accounts");
-  const preBatchCashAcc = preBatchAccRes.json.accounts.find((a: any) => a.type === "cash");
+  const preBatchCashAcc =
+    (cashPmItem?.sourceAccountId
+      ? preBatchAccRes.json.accounts.find((a: any) => a.id === cashPmItem.sourceAccountId)
+      : null) ?? preBatchAccRes.json.accounts.find((a: any) => a.type === "cash");
   const initialCashBalForBatch = preBatchCashAcc.balance;
 
   const batchPayload = [

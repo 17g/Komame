@@ -496,7 +496,7 @@
   - 各行右側の編集用鉛筆マークを独立した `<button type="button">` に変更し、`e.stopPropagation()` で行クリックへのイベント伝播を停止したうえで従来の `EditAccountModal`（口座・ウォレットの編集）のみを開くよう役割を分離する（十分なタップ領域・ホバー強調・`aria-label`／`title` を付与）。
   - 「登録決済手段 & 引き落とし資金フロー」の下部に常時表示していた `<AccountLedgerSection />` を削除し、未使用となる `src/components/AccountLedgerSection.tsx` を削除する。
   - 「口座内バーチャル貯蓄（資金色分け）」および「登録決済手段 & 引き落とし資金フロー」の行・カードクリックによる編集ダイアログ起動動作は従来通り維持する。
-- [ ] **19.7 単体テスト更新・静的検証・ローカルDB＆開発サーバー実画面動作検証・変更履歴記録 (`scripts/test-account-ledger-unit.ts`, `AICHANGELOG.md`)**:
+- [x] **19.7 単体テスト更新・静的検証・ローカルDB＆開発サーバー実画面動作検証・変更履歴記録 (`scripts/test-account-ledger-unit.ts`, `AICHANGELOG.md`)**:
   - `scripts/test-account-ledger-unit.ts` の静的コード検査を最新UI構成へ更新し、`AccountLedgerModal.tsx` のAPI連携・アコーディオン展開・Escape/クローズ対応・口座切替UI非搭載、および `AccountsTab.tsx` での行クリック＝通帳ビューダイアログ起動／鉛筆ボタン（`stopPropagation`）＝編集ダイアログ起動・インラインセクション削除を検証する。
   - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-account-ledger-unit.ts`, `npx tsx scripts/test-security-unit.ts`）を実行して Exit Code 0 を確認する。
   - ローカル PostgreSQL（ポート 5532）および開発サーバー（ポート 3080）を起動の上、総合テスト（`npx tsx scripts/comprehensive-test.ts`）および口座タブ実画面動作検証（行クリックで対象口座の通帳ビューダイアログ起動、鉛筆ボタンで編集ダイアログ起動、インラインセクション非表示確認）を実施し、`AICHANGELOG.md` へ記録して Git コミットを行う。

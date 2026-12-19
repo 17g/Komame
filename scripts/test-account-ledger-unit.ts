@@ -1,5 +1,5 @@
 /**
- * 口座・ウォレット別出納（通帳ビュー）単体テスト (Phase 19.4)
+ * 口座・ウォレット別出納（通帳ビュー）単体テスト (Phase 19.4 / 19.7)
  *
  * 実行方法: npx tsx scripts/test-account-ledger-unit.ts
  * 検証対象:
@@ -577,21 +577,49 @@ assert(
   "API route.ts が認証・テナント分離・論理削除除外・buildAccountLedger を正しく使用している"
 );
 
-const sectionPath = path.resolve(process.cwd(), "src/components/AccountLedgerSection.tsx");
-const sectionSrc = fs.readFileSync(sectionPath, "utf-8").replace(/\r\n/g, "\n");
+const legacySectionPath = path.resolve(process.cwd(), "src/components/AccountLedgerSection.tsx");
 assert(
-  sectionSrc.includes("/api/accounts/ledger") &&
-    sectionSrc.includes("expandedKeys") &&
-    sectionSrc.includes("toggleRowExpand") &&
-    sectionSrc.includes("row.items"),
-  "AccountLedgerSection.tsx が通帳API連携とアコーディオン展開機能を備えている"
+  !fs.existsSync(legacySectionPath),
+  "旧インラインセクション AccountLedgerSection.tsx が削除されている"
+);
+
+const modalPath = path.resolve(process.cwd(), "src/components/AccountLedgerModal.tsx");
+const modalSrc = fs.readFileSync(modalPath, "utf-8").replace(/\r\n/g, "\n");
+assert(
+  modalSrc.includes("/api/accounts/ledger") &&
+    modalSrc.includes("expandedKeys") &&
+    modalSrc.includes("toggleRowExpanded") &&
+    modalSrc.includes("row.items"),
+  "AccountLedgerModal.tsx が通帳API連携とアコーディオン展開機能を備えている"
+);
+assert(
+  modalSrc.includes('role="dialog"') &&
+    modalSrc.includes('aria-modal="true"') &&
+    modalSrc.includes('e.key === "Escape"') &&
+    modalSrc.includes("onClick={onClose}"),
+  "AccountLedgerModal.tsx がダイアログ属性・Escapeキーおよびクローズ操作に対応している"
+);
+assert(
+  !modalSrc.includes("onSelectAccount") &&
+    !modalSrc.includes("selectedAccountId") &&
+    !modalSrc.includes("<select"),
+  "AccountLedgerModal.tsx が開いた口座専用であり別口座切替UIを搭載していない"
 );
 
 const accountsTabPath = path.resolve(process.cwd(), "src/components/AccountsTab.tsx");
 const accountsTabSrc = fs.readFileSync(accountsTabPath, "utf-8").replace(/\r\n/g, "\n");
 assert(
-  accountsTabSrc.includes("AccountLedgerSection"),
-  "AccountsTab.tsx が AccountLedgerSection を組み込んでいる"
+  !accountsTabSrc.includes("AccountLedgerSection") &&
+    accountsTabSrc.includes("AccountLedgerModal") &&
+    accountsTabSrc.includes("setSelectedAccForLedger(acc)") &&
+    accountsTabSrc.includes("activeLedgerAccount"),
+  "AccountsTab.tsx が旧インラインセクションを削除し、口座行クリックで AccountLedgerModal を起動する構成になっている"
+);
+assert(
+  accountsTabSrc.includes("e.stopPropagation()") &&
+    accountsTabSrc.includes("setSelectedAccForEdit(acc)") &&
+    accountsTabSrc.includes("EditAccountModal"),
+  "AccountsTab.tsx の鉛筆編集ボタンが stopPropagation で行クリックから分離され EditAccountModal を起動する"
 );
 
 console.log("\n=================================================");

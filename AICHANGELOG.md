@@ -2,6 +2,36 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 19.7】口座通帳モーダル構成向け単体テスト更新 & 総合テスト安定化・実画面検証
+
+### 1. 概要
+`Plan.md` Phase 19.7 に基づき、`scripts/test-account-ledger-unit.ts` の静的コード検査を最新のモーダルダイアログ構成（`AccountLedgerModal.tsx` ＋ `AccountsTab.tsx` 役割分離・`AccountLedgerSection.tsx` 削除）へ更新した。また、ローカルDB上で複数口座が存在する環境でも `scripts/comprehensive-test.ts` が一貫して検証できるよう `sourceAccountId` 連携の特定ロジックを安定化し、型チェック・本番ビルド・単体テスト・総合 E2E テスト（全19カテゴリ）・Playwright 実画面UI検証を完了した。
+
+### 2. 変更内容 (Before / After)
+1. **通帳ビュー単体テストの静的コード検査更新 (`scripts/test-account-ledger-unit.ts`)**:
+   - Before: 削除済みの旧インラインコンポーネント `src/components/AccountLedgerSection.tsx` の存在および `AccountsTab.tsx` での同コンポーネント組み込みを検証していた。
+   - After:
+     - `src/components/AccountLedgerSection.tsx` が削除済みであり、`AccountsTab.tsx` にも参照が残っていないことを検証。
+     - `AccountLedgerModal.tsx` の `/api/accounts/ledger` 連携、アコーディオン展開（`expandedKeys` / `toggleRowExpanded` / `row.items`）、`role="dialog"` / `aria-modal="true"` / `Escape` キー・クローズ処理、および別口座切替 UI 非搭載を検証。
+     - `AccountsTab.tsx` の行全体クリックでの `AccountLedgerModal` 起動（`setSelectedAccForLedger`）、および独立鉛筆ボタンでの `e.stopPropagation()` ＋ `EditAccountModal` 起動（`setSelectedAccForEdit`）を検証。
+2. **総合テストにおける口座・決済手段マッチング安定化 (`scripts/comprehensive-test.ts`)**:
+   - Before: セクション 6・8・12 において `ctx.accounts.find((a) => a.type === "cash")` や `ctx.paymentMethods.find((p) => p.type === "debit_card")` 等で先頭一致のみを行っていたため、DB 内に複数の現金口座・銀行口座・テスト用決済手段が存在する場合に `paymentMethod.sourceAccountId` と異なる口座残高を比較して誤検知するケースがあった。
+   - After: `mainBank` は `acc-bank-01` を優先、`cashPm` / `cashAcc` / `cashPmItem` / `preBatchCashAcc` は `sourceAccountId` に一致する組を選択、`debitPm` も `mainBank.id` 連動のデビットカードを優先選択するよう改善した。
+
+### 3. 変更理由
+- Phase 19.5〜19.6 で移行した通帳ビューモーダル構成および操作役割分離を回帰テストで継続保証するため。
+- 複数口座が登録された環境でも `comprehensive-test.ts` の残高連動検証が常に同一の出金元口座を突合できるよう堅牢化するため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `scripts/test-account-ledger-unit.ts`, `scripts/comprehensive-test.ts`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-account-ledger-unit.ts`: 全28アサーション合格（終了コード 0）
+  - `npx tsx scripts/test-security-unit.ts`: 終了コード 0（全パス）
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）上での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): **全19カテゴリ完全合格（終了コード 0）**
+  - Playwright 実画面 UI 検証（`http://localhost:3080`）: 旧インラインセクション非表示、口座行クリックでの対象口座専用通帳モーダル起動・別口座切替非搭載・`Escape` キー閉じ、鉛筆編集ボタンでの `stopPropagation` による編集モーダル単独起動・閉じ操作、コンソール/ページ/5xxエラー 0件をすべて確認（検証後に開発サーバー停止済み）。
+
 ## [2026-12-19] 【Phase 19.6】口座タブの操作役割分離・通帳ダイアログ起動切替 & 旧インラインセクション削除
 
 ### 1. 概要
