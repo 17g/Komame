@@ -2,9 +2,21 @@
 
 import React, { useState, useEffect } from "react";
 import { AccountItem } from "@/types";
-import { EditablePaymentMethodType, PAYMENT_METHOD_TYPE_OPTIONS } from "@/lib/utils";
+import {
+  CREDIT_CARD_CLOSING_DAY_OPTIONS,
+  CREDIT_CARD_MONTH_OFFSET_OPTIONS,
+  CREDIT_CARD_WITHDRAWAL_DAY_OPTIONS,
+  EditablePaymentMethodType,
+  PAYMENT_METHOD_TYPE_OPTIONS,
+  parseValidCreditCardDay,
+  parseValidWithdrawalMonthOffset,
+} from "@/lib/utils";
 import { X, Check, Landmark, CreditCard, Plus } from "lucide-react";
 import { HelpTooltip } from "./HelpTooltip";
+import {
+  CreditCardDayField,
+  validateCustomCreditCardDay,
+} from "./CreditCardDayField";
 
 interface AddAccountModalProps {
   accounts: AccountItem[];
@@ -23,10 +35,13 @@ export function AddAccountModal({
 }: AddAccountModalProps) {
   const [activeTab, setActiveTab] = useState<"account" | "payment_method">("account");
 
-  // モーダルが開かれたときに初期タブを設定 (要件指摘3-4)
+  // モーダルが開かれたときに初期タブ・エラー状態をリセット (要件指摘3-4)
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setFormError(null);
+      setClosingDayError(false);
+      setWithdrawalDayError(false);
     }
   }, [isOpen, initialTab]);
 
@@ -43,6 +58,11 @@ export function AddAccountModal({
   const [pmClosingDay, setPmClosingDay] = useState("99"); // 月末
   const [pmWithdrawalDay, setPmWithdrawalDay] = useState("27");
   const [pmMonthOffset, setPmMonthOffset] = useState("1"); // 翌月
+  const [isClosingDayCustom, setIsClosingDayCustom] = useState(false);
+  const [isWithdrawalDayCustom, setIsWithdrawalDayCustom] = useState(false);
+  const [closingDayError, setClosingDayError] = useState(false);
+  const [withdrawalDayError, setWithdrawalDayError] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -64,6 +84,68 @@ export function AddAccountModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    setClosingDayError(false);
+    setWithdrawalDayError(false);
+
+    if (activeTab === "account") {
+      if (!accName.trim()) {
+        setFormError("口座・資産名を入力してください。");
+        return;
+      }
+    } else {
+      if (!pmName.trim()) {
+        setFormError("決済手段名を入力してください。");
+        return;
+      }
+    }
+
+    let validClosingDay: number | null = null;
+    let validWithdrawalDay: number | null = null;
+    let validMonthOffset = 1;
+
+    if (activeTab === "payment_method" && pmType === "credit_card") {
+      if (isClosingDayCustom) {
+        const err = validateCustomCreditCardDay(pmClosingDay, "締め日");
+        if (err) {
+          setClosingDayError(true);
+          setFormError(err);
+          return;
+        }
+      }
+      const parsedClosing = parseValidCreditCardDay(pmClosingDay);
+      if (parsedClosing === null) {
+        setClosingDayError(true);
+        setFormError("締め日は1〜31の整数、または月末を選択してください。");
+        return;
+      }
+
+      if (isWithdrawalDayCustom) {
+        const err = validateCustomCreditCardDay(pmWithdrawalDay, "引き落とし日");
+        if (err) {
+          setWithdrawalDayError(true);
+          setFormError(err);
+          return;
+        }
+      }
+      const parsedWithdrawal = parseValidCreditCardDay(pmWithdrawalDay);
+      if (parsedWithdrawal === null) {
+        setWithdrawalDayError(true);
+        setFormError("引き落とし日は1〜31の整数、または月末を選択してください。");
+        return;
+      }
+
+      const parsedOffset = parseValidWithdrawalMonthOffset(pmMonthOffset);
+      if (parsedOffset === null) {
+        setFormError("引き落とし月を選択してください。");
+        return;
+      }
+
+      validClosingDay = parsedClosing;
+      validWithdrawalDay = parsedWithdrawal;
+      validMonthOffset = parsedOffset;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -73,7 +155,7 @@ export function AddAccountModal({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             actionType: "account",
-            name: accName,
+            name: accName.trim(),
             type: accType,
             balance: parseInt(accBalance || "0", 10),
             icon: accIcon,
@@ -81,8 +163,12 @@ export function AddAccountModal({
         });
         const data = await res.json();
         if (res.ok) {
+          setAccName("");
+          setAccBalance("");
           onSuccess(data.message || "口座を追加しました！");
           onClose();
+        } else {
+          setFormError(data.error || "口座の登録に失敗しました。");
         }
       } else {
         const res = await fetch("/api/accounts", {
@@ -90,22 +176,30 @@ export function AddAccountModal({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             actionType: "payment_method",
-            name: pmName,
+            name: pmName.trim(),
             type: pmType,
             sourceAccountId: pmSourceAccId,
-            closingDay: parseInt(pmClosingDay, 10),
-            withdrawalDay: parseInt(pmWithdrawalDay, 10),
-            withdrawalMonthOffset: parseInt(pmMonthOffset, 10),
+            closingDay: pmType === "credit_card" ? validClosingDay : null,
+            withdrawalDay: pmType === "credit_card" ? validWithdrawalDay : null,
+            withdrawalMonthOffset: pmType === "credit_card" ? validMonthOffset : 0,
           }),
         });
         const data = await res.json();
         if (res.ok) {
+          setPmName("");
+          setPmClosingDay("99");
+          setPmWithdrawalDay("27");
+          setPmMonthOffset("1");
+          setIsClosingDayCustom(false);
+          setIsWithdrawalDayCustom(false);
           onSuccess(data.message || "決済手段を追加しました！");
           onClose();
+        } else {
+          setFormError(data.error || "決済手段の登録に失敗しました。");
         }
       }
     } catch {
-      onSuccess("登録処理中にエラーが発生しました。");
+      setFormError("登録処理中にエラーが発生しました。");
     } finally {
       setIsSubmitting(false);
     }
@@ -152,7 +246,15 @@ export function AddAccountModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
+          {formError && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-lg bg-danger-light border border-danger/30 text-danger text-xs font-medium"
+            >
+              {formError}
+            </div>
+          )}
           {activeTab === "account" ? (
             <>
               <div>
@@ -285,50 +387,65 @@ export function AddAccountModal({
                 <div className="p-3 bg-app-subtle rounded-xl space-y-2.5 border border-border">
                   <div className="text-[11px] font-bold text-primary flex items-center gap-1">
                     <span>💳 クレジットカード決済日設定</span>
-                    <HelpTooltip text="毎月の締め日と引き落とし日を設定すると、利用明細の引き落とし予定日が自動計算されます。" />
+                    <HelpTooltip text="毎月の締め日と引き落とし日を設定すると、利用明細の引き落とし予定日が自動計算されます。29〜31日を指定した場合、2月など該当日のない小の月ではその月の末日として計算されます。" />
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-content-muted mb-1">締め日</label>
-                      <select
-                        value={pmClosingDay}
-                        onChange={(e) => setPmClosingDay(e.target.value)}
-                        className="w-full px-2 py-1.5 bg-app-surface border border-border rounded text-xs text-content-main cursor-pointer"
-                      >
-                        <option value="99">月末</option>
-                        <option value="10">10日</option>
-                        <option value="15">15日</option>
-                        <option value="20">20日</option>
-                      </select>
-                    </div>
+                  <div className="grid grid-cols-3 gap-2 items-start">
+                    <CreditCardDayField
+                      idPrefix="add-pm-closing-day"
+                      label="締め日"
+                      value={pmClosingDay}
+                      onChange={(val) => {
+                        setPmClosingDay(val);
+                        setClosingDayError(false);
+                        setFormError(null);
+                      }}
+                      options={CREDIT_CARD_CLOSING_DAY_OPTIONS}
+                      isCustomMode={isClosingDayCustom}
+                      onCustomModeChange={(isCustom) => {
+                        setIsClosingDayCustom(isCustom);
+                        setClosingDayError(false);
+                        setFormError(null);
+                      }}
+                      hasError={closingDayError}
+                    />
 
-                    <div>
+                    <div className="min-w-0">
                       <label className="block text-[10px] font-bold text-content-muted mb-1">引き落とし月</label>
                       <select
                         value={pmMonthOffset}
                         onChange={(e) => setPmMonthOffset(e.target.value)}
-                        className="w-full px-2 py-1.5 bg-app-surface border border-border rounded text-xs text-content-main cursor-pointer"
+                        className="w-full px-2 py-1.5 bg-app-surface border border-border rounded text-xs text-content-main cursor-pointer focus:border-primary outline-none"
                       >
-                        <option value="1">翌月</option>
-                        <option value="2">翌々月</option>
-                        <option value="0">当月</option>
+                        {CREDIT_CARD_MONTH_OFFSET_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={String(opt.value)}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
-                    <div>
-                      <label className="block text-[10px] font-bold text-content-muted mb-1">引き落とし日</label>
-                      <select
-                        value={pmWithdrawalDay}
-                        onChange={(e) => setPmWithdrawalDay(e.target.value)}
-                        className="w-full px-2 py-1.5 bg-app-surface border border-border rounded text-xs text-content-main cursor-pointer"
-                      >
-                        <option value="27">27日</option>
-                        <option value="10">10日</option>
-                        <option value="26">26日</option>
-                        <option value="99">月末</option>
-                      </select>
-                    </div>
+                    <CreditCardDayField
+                      idPrefix="add-pm-withdrawal-day"
+                      label="引き落とし日"
+                      value={pmWithdrawalDay}
+                      onChange={(val) => {
+                        setPmWithdrawalDay(val);
+                        setWithdrawalDayError(false);
+                        setFormError(null);
+                      }}
+                      options={CREDIT_CARD_WITHDRAWAL_DAY_OPTIONS}
+                      isCustomMode={isWithdrawalDayCustom}
+                      onCustomModeChange={(isCustom) => {
+                        setIsWithdrawalDayCustom(isCustom);
+                        setWithdrawalDayError(false);
+                        setFormError(null);
+                      }}
+                      hasError={withdrawalDayError}
+                    />
                   </div>
+                  <p className="text-[10px] text-content-subtle leading-relaxed">
+                    ※29〜31日を指定した場合、2月など該当日のない小の月ではその月の末日として計算されます。
+                  </p>
                 </div>
               )}
             </>

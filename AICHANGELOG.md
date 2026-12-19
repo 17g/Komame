@@ -2,6 +2,37 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 21.3】クレジットカード締め日・引き落とし日のハイブリッド自由入力UI & 決済手段カード表記補正
+
+### 1. 概要
+`Plan.md` Phase 21.3 に基づき、クレジットカードの締め日・引き落とし日をプリセット選択肢＋「自由入力（1〜31日）」で設定できる共通UIコンポーネント `CreditCardDayField.tsx` を新規作成し、`AddAccountModal.tsx` / `EditPaymentMethodModal.tsx` への組み込み、送信時バリデーション・APIエラー表示改善、小の月末日丸め案内、および `AccountsTab.tsx`（＋`src/lib/i18n.ts`）のカード一覧下部表記補正（`99`→「月末」、引き落とし月オフセット「当月/翌月/翌々月」連動）を実装した。
+
+### 2. 変更内容 (Before / After)
+1. **共通ハイブリッド入力UIコンポーネント新規作成 (`src/components/CreditCardDayField.tsx`)**:
+   - プリセット選択肢（`CREDIT_CARD_CLOSING_DAY_OPTIONS` / `CREDIT_CARD_WITHDRAWAL_DAY_OPTIONS`）と「自由入力」オプション（`custom`）をプルダウンで切り替えられる共通部品を実装。
+   - 「自由入力」選択時はプルダウン直下に数値入力欄（`type="number"`, `inputMode="numeric"`, `min={1}`, `max={31}`, `step={1}`, `placeholder="1〜31"`, 単位 `日`）を表示。
+   - `isPresetCreditCardDay()` により既存値がプリセット外の場合は自動的に「自由入力」モードで初期化し、入力中にプリセット一致数値（例: `15`）を入力しても自由入力モードを維持する（明示的なモード状態管理）。
+   - `validateCustomCreditCardDay()` により自由入力欄では `1〜31` の整数のみ許容（空欄・`0`・`32`以上・`99`・小数を拒否）。
+2. **新規登録・編集モーダルの更新 (`src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`)**:
+   - Before: 両モーダルに締め日・引き落とし日・引き落とし月の選択肢がハードコード重複定義（`AddAccountModal` に `26日` あり・`EditPaymentMethodModal` に `4日` あり）されており、任意日入力不可・`AddAccountModal` の `!res.ok` エラー握りつぶし・`EditPaymentMethodModal` 再オープン時の未リセット（`isOpen` 依存漏れ）があった。
+   - After: `CreditCardDayField` と `src/lib/utils.ts` の共通定数（`CREDIT_CARD_CLOSING_DAY_OPTIONS`, `CREDIT_CARD_WITHDRAWAL_DAY_OPTIONS`, `CREDIT_CARD_MONTH_OFFSET_OPTIONS`）へ統一し、送信時に名称必須・`1〜31` 整数範囲・月オフセット検証および API エラーをモーダル内アラート（`role="alert"`）に表示して不正保存を防止。`HelpTooltip` および注記に「29〜31日は小の月ではその月の末日として計算される」旨を明記。`EditPaymentMethodModal` の初期化 `useEffect` 依存配列に `isOpen` を追加し、`AddAccountModal` も成功時フォームリセット・オープン時エラークリアに対応。
+3. **決済手段カード一覧表記補正 & 多言語辞書追加 (`src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
+   - Before: `AccountsTab.tsx` のクレジットカード下部表記が `{t.accounts.nextMonth}{pm.withdrawalDay}日` と固定されており、`withdrawalDay === 99` が「翌月99日」と表示され、`withdrawalMonthOffset`（当月／翌月／翌々月）も無視されていた。
+   - After: `formatCreditCardDay()` および `formatWithdrawalMonthOffset()` を用いて `99`→「月末」、`0/1/2`→「当月／翌月／翌々月」（例: `翌月月末`、`翌々月31日`）を正しく表示するよう補正。未設定時は「未設定」と表示。`src/lib/i18n.ts` の日英 `accounts` セクションに `currentMonth`, `monthAfterNext`, `customDayOption`, `dayUnit`, `unsetDay` を追加。
+
+### 3. 変更理由
+- ユーザーがプリセット以外の締め日・引き落とし日（5日、25日、31日等）をシームレスに登録・編集できるようにし、モーダル間の選択肢不整合およびカード一覧の「99日」・固定「翌月」誤表記を解消するため。
+
+### 4. 影響範囲・検証結果
+- 追加・更新ファイル: `src/components/CreditCardDayField.tsx`（新規）, `src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: Exit Code 0
+  - `npm run build`: Exit Code 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-payment-method-unit.ts`: Exit Code 0
+  - `npx tsx scripts/test-security-unit.ts`: Exit Code 0（`raw.unsafe` 0件）
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): 全19カテゴリ完全合格（Exit Code 0）
+  - 実画面ブラウザ検証（`http://localhost:3080` / 口座タブ）: 既存カードに「99日」非表示、新規モーダルのプリセット統一＆注記確認、自由入力時の `0`/`32` エラー拒否とモーダル維持、プリセット一致値 `15` 入力時のモード維持、`25日 / 翌々月 / 31日` 登録・カード表示確認、編集モーダルの自動「自由入力」復元、`月末 / 翌月 / 月末` 更新後の `締め日: 月末` / `引き落とし: 翌月月末` 表示確認、テストカード削除クリーンアップまで全9ステップ合格（検証後に開発サーバー停止済み）
+
 ## [2026-12-19] 【Phase 21.2】決済手段登録・更新 API のクレジットカード日付バリデーション強化
 
 ### 1. 概要

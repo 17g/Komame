@@ -528,7 +528,7 @@
 - [x] **21.2 決済手段登録・更新 API のクレジットカード日付バリデーション強化 (`src/app/api/accounts/route.ts`)**:
   - `POST /api/accounts` および `PUT /api/accounts` において、`actionType === "payment_method"` かつ `type === "credit_card"` の場合に `closingDay` / `withdrawalDay`（`1〜31` または `99`）および `withdrawalMonthOffset`（`0 | 1 | 2`）を検証し、範囲外・小数・不正値の場合は `400 Bad Request` を返却するよう実装する。
 
-- [ ] **21.3 ハイブリッド入力UIコンポーネント化・登録/編集モーダル・カード一覧表記の更新 (`src/components/CreditCardDayField.tsx`, `src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
+- [x] **21.3 ハイブリッド入力UIコンポーネント化・登録/編集モーダル・カード一覧表記の更新 (`src/components/CreditCardDayField.tsx`, `src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
   - `src/components/CreditCardDayField.tsx`（または共通日付設定フィールド）を新規作成し、プルダウン選択肢（よく使う日＋月末＋「自由入力」）と「自由入力」選択時の数値入力欄（`type="number"` / `inputMode="numeric"`, `min={1}`, `max={31}`）連動、既存値がプリセット外の場合の自動「自由入力」モード初期表示、および入力中のモード維持を実現する。
   - `src/components/AddAccountModal.tsx` および `src/components/EditPaymentMethodModal.tsx` に共通入力UIを組み込み、選択肢の統一・送信時 `1〜31` 整数範囲バリデーション（エラー表示で保存防止）・小の月末日丸めのヘルプ案内を実装する。
   - `src/components/AccountsTab.tsx`（および `src/lib/i18n.ts`）の決済手段カード下部表記を補正し、`closingDay === 99` / `withdrawalDay === 99` の「月末」表示および `withdrawalMonthOffset`（当月／翌月／翌々月）連動表示に対応する。

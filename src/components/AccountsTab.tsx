@@ -2,7 +2,12 @@
 
 import React, { useMemo, useState } from "react";
 import { AccountItem, AccountReservationItem, PaymentMethodItem } from "@/types";
-import { formatCurrency, getPaymentMethodTypeLabel } from "@/lib/utils";
+import {
+  formatCreditCardDay,
+  formatCurrency,
+  formatWithdrawalMonthOffset,
+  getPaymentMethodTypeLabel,
+} from "@/lib/utils";
 import { Plus, Lock, ArrowRightLeft, CreditCard, Landmark, Palette, Edit2 } from "lucide-react";
 import { AddAccountModal } from "./AddAccountModal";
 import { EditAccountModal } from "./EditAccountModal";
@@ -330,12 +335,28 @@ export function AccountsTab({
                 </div>
               </div>
 
-              {pm.type === "credit_card" && (
-                <div className="pt-2 border-t border-border/60 text-[10px] text-content-subtle flex justify-between">
-                  <span>{t.accounts.closingDay} {pm.closingDay === 99 ? t.accounts.endOfMonth : `${pm.closingDay}日`}</span>
-                  <span>{t.accounts.withdrawalDay} {t.accounts.nextMonth}{pm.withdrawalDay}日</span>
-                </div>
-              )}
+              {pm.type === "credit_card" && (() => {
+                const closingLabel = formatCreditCardDay(pm.closingDay, t.accounts.endOfMonth);
+                const withdrawalLabel = formatCreditCardDay(pm.withdrawalDay, t.accounts.endOfMonth);
+                const offsetKey = formatWithdrawalMonthOffset(pm.withdrawalMonthOffset);
+                const offsetLabel =
+                  offsetKey === "当月"
+                    ? t.accounts.currentMonth
+                    : offsetKey === "翌々月"
+                    ? t.accounts.monthAfterNext
+                    : t.accounts.nextMonth;
+                return (
+                  <div className="pt-2 border-t border-border/60 text-[10px] text-content-subtle flex justify-between gap-2">
+                    <span>
+                      {t.accounts.closingDay} {closingLabel || t.accounts.unsetDay}
+                    </span>
+                    <span>
+                      {t.accounts.withdrawalDay}{" "}
+                      {withdrawalLabel ? `${offsetLabel}${withdrawalLabel}` : t.accounts.unsetDay}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           ))}
         </div>
