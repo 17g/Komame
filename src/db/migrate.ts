@@ -256,10 +256,36 @@ export async function createTenantTables(schemaName: string) {
     );
 
     -- 既存テーブルの列拡張 (VARCHAR 36 -> 64)
+    ALTER TABLE "${schemaName}".accounts ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".account_reservations ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".account_reservations ALTER COLUMN account_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".payment_methods ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".payment_methods ALTER COLUMN source_account_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".categories ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".categories ALTER COLUMN parent_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".checkpoints ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".checkpoints ALTER COLUMN user_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN user_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN category_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN payment_method_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN from_account_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN to_account_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transactions ALTER COLUMN checkpoint_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".incomes ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".incomes ALTER COLUMN transaction_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".tags ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transaction_tags ALTER COLUMN transaction_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".transaction_tags ALTER COLUMN tag_id TYPE VARCHAR(64);
     ALTER TABLE "${schemaName}".drafts ALTER COLUMN id TYPE VARCHAR(64);
     ALTER TABLE "${schemaName}".drafts ALTER COLUMN user_id TYPE VARCHAR(64);
-    ALTER TABLE "${schemaName}".checkpoints ALTER COLUMN id TYPE VARCHAR(64);
-    ALTER TABLE "${schemaName}".transactions ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".savings_goals ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".notifications ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".audit_logs ALTER COLUMN id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".audit_logs ALTER COLUMN user_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".audit_logs ALTER COLUMN operator_user_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".audit_logs ALTER COLUMN entity_id TYPE VARCHAR(64);
+    ALTER TABLE "${schemaName}".audit_logs ALTER COLUMN checkpoint_id TYPE VARCHAR(64);
     ALTER TABLE "${schemaName}".transactions ADD COLUMN IF NOT EXISTS parent_transaction_id VARCHAR(64);
     ALTER TABLE "${schemaName}".transactions ADD COLUMN IF NOT EXISTS recurring_template_id VARCHAR(64);
     ALTER TABLE "${schemaName}".savings_goals ADD COLUMN IF NOT EXISTS is_archived BOOLEAN DEFAULT FALSE NOT NULL;

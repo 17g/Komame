@@ -13,7 +13,7 @@
 3. **Cwd（作業ディレクトリ）の整合性確認**: `c:\Users\ina90\Documents\Workspace\Komame`
 4. **構文の安全性確認**:
    - `&&` や `||` による複数コマンド連結は行わない（単一コマンドに分割するかスクリプト化）。
-   - POSIX 固有コマンド（`rm -rf`, `cat`, `ls`, `mkdir -p`）を使わない。
+   - POSIX 固有コマンド（`rm -rf`, `cat`, `ls`, `mkdir -p`, `grep`, `rg`）を使わない。Windows 環境には `rg`（ripgrep）が入っていない場合があるため、ファイル内検索には `Get-ChildItem -Recurse -File | Select-String -Pattern "..."` を使用する。
    - インラインワンライナー（`powershell -Command "..."` や `node -e "..."`）はエスケープ事故を防ぐため禁止。
    - シェルリダイレクト（`>` / `>>`）は文字コード（UTF-16LE）化するため厳禁。`write_to_file` を使用する。
 
@@ -25,8 +25,8 @@
 - **ローカル開発サーバーでの動作検証の原則実施**:
   - 機能実装および API・DB・UI の変更を行った場合、型チェック（`npx tsc --noEmit`）・ビルド検証（`npm run build`）・DB不要単体テストのみで作業を完了とせず、**原則としてローカルの PostgreSQL サービス（ポート 5532）および開発サーバー（`npm run dev`、ポート 3080）を起動して動作検証（`npx tsx scripts/comprehensive-test.ts` や対象 API / ブラウザ画面での疎通確認）を必ず実施すること**。
 - **未起動時の起動・停止手順**:
-  1. ポート `5532`（PostgreSQL）がリッスンしていない場合は、`npm run db:up`（`docker compose -f docker-compose.dev.yml up -d`）で起動し、スキーマ変更がある場合は `npm run db:migrate`（初回または空DB時は `npm run db:seed`）を実行する。
-  2. ポート `3080`（Next.js 開発サーバー）がリッスンしていない場合は、バックグラウンドプロセス（`IsDaemon: true`）として `npm run dev` を起動し、リッスン開始を確認した上で `npx tsx scripts/comprehensive-test.ts` やブラウザ/API 動作検証を実行する。
+  1. ポート `5532`（PostgreSQL）がリッスンしていない場合は、`npm run db:up`（`docker compose -f docker-compose.dev.yml up -d`）で起動し、スキーマ変更や前回起動からの差分がある場合は必ず `npm run db:migrate`（初回または空DB時は `npm run db:seed`）を実行する。
+  2. ポート `3080`（Next.js 開発サーバー）がリッスンしていない場合は、バックグラウンドプロセス（`IsDaemon: true`）として `npm run dev` を起動し、リッスン開始を確認した上で `npx tsx scripts/comprehensive-test.ts` やブラウザ/API 動作検証を実行する。なお、インメモリの認証レートリミッターが有効なため、`comprehensive-test.ts` を短時間に複数回連続実行して `429` が返った場合は開発サーバーを再起動してから再テストすること。
   3. 本作業で新規に起動したバックグラウンド開発サーバーは、検証完了後にタスク管理ツール等で適切に停止する。
 - **例外（起動不可時の取り扱い）**:
   - 単に「未起動だった」ことを理由に動作検証をスキップしてはならない。
@@ -148,6 +148,7 @@
 
 ## 6. 改訂履歴
 
+- **2026-12-19**: 第1章1.1に Windows 環境での `rg` 非存在時の `Select-String` 使用ルール、および第1章1.3に `npm run db:migrate` の事前適用と連続総合テスト実行時のレートリミット対処（開発サーバー再起動）を追記。
 - **2026-12-02**: 全体レビューに伴い第3章3.5に、クレジットカード手動精算（`deductBalance: false`）のリバート時残高保護・監査ログ時系列走査および `scheduledWithdrawalDate` 未設定明細のフォールバック突合ガードレールを追記。
 - **2026-11-20**: 全体レビューに伴い第3章3.5「定例支払い精算と 24時間リバート時の二重返戻・二重加算防止」ガードレールを追記。
 - **2026-11-20**: 第1章1.3を改訂し、ローカルの PostgreSQL（ポート 5532）および開発サーバー（ポート 3080）を起動しての動作検証を原則必須とするガードレールを追記。

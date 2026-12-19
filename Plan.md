@@ -486,6 +486,20 @@
   - `scripts/test-account-ledger-unit.ts` を新規作成し、登録決済手段の串刺し抽出（クレカ・引落/デビット・QR・現金フォールバック・収入・口座間振替・投資受入の二重計上防止）、クレカ引き落とし日×カードおよび即時決済/収入/振替の同日×決済手段・フロー別1行集約、現在残高起点の確定差引残高逆算および予定見込み残高算出、月別フィルタリング・サマリー集計を検証する。
   - `scripts/comprehensive-test.ts` に `GET /api/accounts/ledger` の疎通・応答検証を追加し、`for_agent/06_operation_and_testing_guide.md` の単体テスト一覧・改訂履歴に `test-account-ledger-unit.ts` を追記する。
   - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-account-ledger-unit.ts`, `npx tsx scripts/test-security-unit.ts`）およびローカル PostgreSQL（5532）・開発サーバー（3080）上での総合テスト・口座タブ実画面表示（合計1行表示・アコーディオン展開・月切替・口座切替）を検証し、`AICHANGELOG.md` 記録・Git コミットを行う。
+- [x] **19.5 口座・ウォレット別出納（通帳ビュー）モーダルダイアログコンポーネントの作成 (`src/components/AccountLedgerModal.tsx`, `src/lib/i18n.ts`)**:
+  - 既存の通帳表示ロジック（`GET /api/accounts/ledger` 連携、月別切替 `< 前月` / `YYYY年MM月` / `翌月 >` / 当月へ戻る、昇順［通帳順］/降順トグル、期間サマリーバー、1行合計＋アコーディオン内訳展開、確定差引残高／予定残高［マイナス見込み赤色警告］、PC通帳風カラム＆スマホ2段レスポンシブ、ローディング・空状態表示）を継承し、**開いた口座専用のモーダルダイアログ** `src/components/AccountLedgerModal.tsx` を新規作成する（ダイアログ内に別口座切替UIは配置しないシンプル構成）。
+  - モーダルヘッダーに対象口座のアイコン・口座名・口座種別・閉じるボタン（`×`）を配置し、閉じるボタン・背景オーバーレイクリック・`Escape` キーでのクローズ、および明細多数時のモーダル内縦スクロールに対応する。
+  - ダイアログ開閉・対象口座変更時に表示月（当月）およびアコーディオン展開状態を適切に初期化する。
+  - 必要に応じ `src/lib/i18n.ts` にモーダル閉じるボタン・口座編集ボタン用 `aria-label` 等の日英翻訳キーを追加・調整する。
+- [ ] **19.6 口座タブ (`src/components/AccountsTab.tsx`) の操作役割分離・通帳ダイアログ起動切替およびインラインセクション削除**:
+  - `src/components/AccountsTab.tsx` の「口座・ウォレット一覧」において、各口座・ウォレットの**行全体クリック／タップ**で対象口座の `AccountLedgerModal` を開くよう変更する。
+  - 各行右側の編集用鉛筆マークを独立した `<button type="button">` に変更し、`e.stopPropagation()` で行クリックへのイベント伝播を停止したうえで従来の `EditAccountModal`（口座・ウォレットの編集）のみを開くよう役割を分離する（十分なタップ領域・ホバー強調・`aria-label`／`title` を付与）。
+  - 「登録決済手段 & 引き落とし資金フロー」の下部に常時表示していた `<AccountLedgerSection />` を削除し、未使用となる `src/components/AccountLedgerSection.tsx` を削除する。
+  - 「口座内バーチャル貯蓄（資金色分け）」および「登録決済手段 & 引き落とし資金フロー」の行・カードクリックによる編集ダイアログ起動動作は従来通り維持する。
+- [ ] **19.7 単体テスト更新・静的検証・ローカルDB＆開発サーバー実画面動作検証・変更履歴記録 (`scripts/test-account-ledger-unit.ts`, `AICHANGELOG.md`)**:
+  - `scripts/test-account-ledger-unit.ts` の静的コード検査を最新UI構成へ更新し、`AccountLedgerModal.tsx` のAPI連携・アコーディオン展開・Escape/クローズ対応・口座切替UI非搭載、および `AccountsTab.tsx` での行クリック＝通帳ビューダイアログ起動／鉛筆ボタン（`stopPropagation`）＝編集ダイアログ起動・インラインセクション削除を検証する。
+  - 静的検証（`npx tsc --noEmit`, `npm run build`, `npx tsx scripts/test-account-ledger-unit.ts`, `npx tsx scripts/test-security-unit.ts`）を実行して Exit Code 0 を確認する。
+  - ローカル PostgreSQL（ポート 5532）および開発サーバー（ポート 3080）を起動の上、総合テスト（`npx tsx scripts/comprehensive-test.ts`）および口座タブ実画面動作検証（行クリックで対象口座の通帳ビューダイアログ起動、鉛筆ボタンで編集ダイアログ起動、インラインセクション非表示確認）を実施し、`AICHANGELOG.md` へ記録して Git コミットを行う。
 
 ---
 

@@ -2,6 +2,41 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 19.5】口座・ウォレット別出納（通帳ビュー）モーダルダイアログの作成 & テスト/マイグレーション基盤修正
+
+### 1. 概要
+`Plan.md` Phase 19.5 に基づき、選択した口座専用の「口座・ウォレット別出納（通帳ビュー）」モーダルダイアログ `src/components/AccountLedgerModal.tsx` を新規作成し、`src/lib/i18n.ts` にモーダル用・口座種別用・編集ボタン用の日英翻訳キーを追加した。あわせて、ローカル PostgreSQL での総合 E2E テスト検証時に判明した既存マイグレーション（`VARCHAR(36) -> VARCHAR(64)`）の列拡張漏れ（`src/db/migrate.ts`）および総合テストの日付依存不整合（`scripts/comprehensive-test.ts`）を修正した。
+
+### 2. 変更内容 (Before / After)
+1. **口座専用通帳ビューモーダルの新規作成 (`src/components/AccountLedgerModal.tsx`)**:
+   - Before: 通帳ビューはインラインセクション（`AccountLedgerSection.tsx`）のみ存在し、対象口座専用のモーダルダイアログが存在しなかった。
+   - After: 既存の通帳表示ロジック（`GET /api/accounts/ledger` 連携、月別切替 `< 前月` / `YYYY年MM月` / `翌月 >` / `当月`、昇順［通帳順］/降順トグル、期間サマリーバー、1行合計＋アコーディオン内訳展開、確定差引残高／予定残高［マイナス見込み赤色警告］、PC通帳風カラム＆スマホ2段レスポンシブ、ローディング・エラーリトライ・空状態表示）を継承した対象口座専用モーダル（別口座切替 UI なし）を新規作成した。
+   - ヘッダーに対象口座アイコン・口座名・口座種別・ヘルプ・閉じるボタン（`×`）を配置し、閉じるボタン・背景オーバーレイクリック・`Escape` キーでのクローズ、明細多数時のダイアログ内縦スクロール、および開閉・対象口座変更時の表示月（当月）・並び順・アコーディオン展開状態の初期化に対応した。
+2. **日英翻訳キーの追加 (`src/lib/i18n.ts`)**:
+   - Before: モーダル閉じるボタン・サブタイトル・再試行ボタン・口座種別ラベル・口座編集ボタン用 `aria-label` 等の翻訳キーが未定義だった。
+   - After: `t.accounts`（`editAccountBtn`, `openLedgerAria`）および `t.accounts.ledger`（`modalSubtitle`, `closeModal`, `retryBtn`, `accountTypes`）の日英翻訳キーを追加した。
+3. **既存テーブル列拡張マイグレーションの補完 (`src/db/migrate.ts`)**:
+   - Before: 既存テナントスキーマ向け `VARCHAR(36) -> VARCHAR(64)` 拡張が `drafts`, `checkpoints`, `transactions.id` のみに限定されており、古いDB環境で `savings_goals.id`（37文字の `goal_<uuid>` 挿入時）等に `22001` 文字列長超過エラーが発生していた。
+   - After: `createTenantTables()` の既存テーブル列拡張セクションに `savings_goals.id` や `accounts`, `payment_methods`, `categories`, `audit_logs` 等の不足していた全 ID 系カラムの `ALTER COLUMN ... TYPE VARCHAR(64)` を追記した。
+4. **総合 E2E テストの定例自動精算日付依存バグ修正 (`scripts/comprehensive-test.ts`)**:
+   - Before: セクション 18（定例支払い）で、テスト実行日が毎月16日〜27日の期間にある場合に 15日払いの定例明細が翌月（例: `2027-01-15`）となり、27日引き落としクレカ明細（例: `2026-12-27`）より後になるにもかかわらず、常にクレカ未精算＆残高 `88,000円` を期待する Phase 15 時点の前提のままになっていた。
+   - After: `cardInitialTx.scheduledWithdrawalDate` と `firstScheduledDate` の前後関係を動的に比較し、引き落とし日到来時は Phase 20 仕様通り自動精算されること・未到来時は未精算維持されることの双方を厳密に検証するよう修正した。
+5. **ガードレール更新 (`for_agent/guardrails.md`)**:
+   - `rg` コマンド非存在時の PowerShell `Select-String` 利用ルール、および総合 E2E テスト連続実行時のレートリミット・マイグレーション先行実施に関する注意事項を追記した。
+
+### 3. 変更理由
+- `Plan.md` Phase 19.6 での口座タブからのダイアログ起動切替に先立ち、開いた口座専用の通帳ビューモーダルと日英翻訳基盤を整備するため。
+- ローカル環境での全機能総合 E2E テストを日付に依存せず安定して完走させるため。
+
+### 4. 影響範囲・検証結果
+- 新規作成・更新ファイル: `src/components/AccountLedgerModal.tsx`（新規）, `src/lib/i18n.ts`, `src/db/migrate.ts`, `scripts/comprehensive-test.ts`, `for_agent/guardrails.md`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: 終了コード 0
+  - `npm run build`: 終了コード 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-account-ledger-unit.ts`: 終了コード 0（全パス）
+  - `npx tsx scripts/test-security-unit.ts`: 終了コード 0（全パス）
+  - ローカル PostgreSQL（ポート 5532, `npm run db:migrate` 適用後）＋開発サーバー（ポート 3080）上での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): **全19カテゴリ完全合格（終了コード 0）**（検証後に開発サーバーを停止済み）。
+
 ## [2026-12-02] 【運用ドキュメント】Phase 18〜20 本番環境アップデート手順書の作成および README 最新化
 
 ### 1. 概要

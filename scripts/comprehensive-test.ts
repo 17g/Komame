@@ -1293,6 +1293,7 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
 
   const txAfterTplCreateRes = await apiFetch("/api/transactions");
   const debitTx1 = txAfterTplCreateRes.json.transactions.find((t: any) => t.id === debitTx1Id);
+  const cardInitialTx = txAfterTplCreateRes.json.transactions.find((t: any) => t.id === cardInitialTxId);
   assert(
     !!debitTx1 && debitTx1.isSettled === false && debitTx1.recurringTemplateId === debitTplId,
     "初回追加された定例支払い予定明細が未精算 (isSettled: false) であることを確認"
@@ -1305,8 +1306,10 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
     `支払い予定明細の追加時点では口座残高が変動しないことを確認 (${srcAccBeforeSync.balance}円)`
   );
 
-  // 初回予定明細の支払予定日 (YYYY-MM-15) を基準日として月次同期を実行 -> 非クレカ明細のみ自動精算
+  // 初回予定明細の支払予定日 (YYYY-MM-15) を基準日として月次同期を実行 -> 支払日到来明細の自動精算検証
   const firstScheduledDate: string = debitTx1.scheduledWithdrawalDate;
+  const cardScheduledDate: string = cardInitialTx?.scheduledWithdrawalDate ?? "";
+  const isCardDueOnFirstSync = Boolean(cardScheduledDate && cardScheduledDate <= firstScheduledDate);
   const syncOnDueRes = await apiFetch("/api/recurring-templates", {
     method: "POST",
     body: JSON.stringify({
@@ -1320,16 +1323,25 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
       syncOnDueRes.json.settledTransactionIds.includes(debitTx1Id),
     `支払予定日 (${firstScheduledDate}) 到来により非クレカ定例明細が自動精算されたことを確認`
   );
-  assert(
-    !syncOnDueRes.json.settledTransactionIds.includes(cardInitialTxId),
-    "クレジットカード定例明細は個別自動精算の対象外として未精算維持されることを確認"
-  );
+  if (isCardDueOnFirstSync) {
+    assert(
+      syncOnDueRes.json.settledTransactionIds.includes(cardInitialTxId),
+      `クレカ引落日 (${cardScheduledDate}) <= 同期基準日 (${firstScheduledDate}) のためクレカ定例明細も自動精算されたことを確認`
+    );
+  } else {
+    assert(
+      !syncOnDueRes.json.settledTransactionIds.includes(cardInitialTxId),
+      `クレカ引落日 (${cardScheduledDate}) > 同期基準日 (${firstScheduledDate}) のためクレカ定例明細は未精算維持されることを確認`
+    );
+  }
 
+  const cardInitialAmount = Number(cardInitialTx?.amount ?? 5500);
+  const expectedBalanceAfterDueSync = isCardDueOnFirstSync ? 100000 - 12000 - cardInitialAmount : 88000;
   const accAfterDueSyncRes = await apiFetch("/api/accounts");
   const srcAccAfterDueSync = accAfterDueSyncRes.json.accounts.find((a: any) => a.id === recSrcAccId);
   assert(
-    srcAccAfterDueSync.balance === 88000,
-    `自動精算後にテスト用口座残高が 12,000円減額されたことを確認 (100,000円 -> ${srcAccAfterDueSync.balance}円)`
+    srcAccAfterDueSync.balance === expectedBalanceAfterDueSync,
+    `自動精算後にテスト用口座残高が想定額になったことを確認 (100,000円 -> ${srcAccAfterDueSync.balance}円)`
   );
 
   // 同日再同期しても二重生成・二重精算されないこと (冪等性)
@@ -1380,11 +1392,12 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
   });
   assert(settleManualRes.ok, "未精算支払い予定明細の手動確定精算成功 (POST action=settle)");
 
+  const expectedBalanceAfterManualSettle = expectedBalanceAfterDueSync - 12000;
   const accAfterManualSettleRes = await apiFetch("/api/accounts");
   const srcAccAfterManualSettle = accAfterManualSettleRes.json.accounts.find((a: any) => a.id === recSrcAccId);
   assert(
-    srcAccAfterManualSettle.balance === 76000,
-    `手動確定精算後に口座残高がさらに 12,000円減額されたことを確認 (88,000円 -> ${srcAccAfterManualSettle.balance}円)`
+    srcAccAfterManualSettle.balance === expectedBalanceAfterManualSettle,
+    `手動確定精算後に口座残高がさらに 12,000円減額されたことを確認 (${expectedBalanceAfterDueSync}円 -> ${srcAccAfterManualSettle.balance}円)`
   );
 
   // 18.4 定例口座間振替テンプレート登録 & 手動精算による両口座残高連動 & 削除時明細保持
@@ -1418,12 +1431,13 @@ ${dupCheckDate},${dupCheckShop},${dupCheckAmount},食費,,重複検証用
   });
   assert(settleTransferRes.ok, "定例振替予定明細の手動確定精算成功");
 
+  const expectedBalanceAfterTransfer = expectedBalanceAfterManualSettle - 5000;
   const accAfterTransferSettleRes = await apiFetch("/api/accounts");
   const srcAfterTr = accAfterTransferSettleRes.json.accounts.find((a: any) => a.id === recSrcAccId);
   const dstAfterTr = accAfterTransferSettleRes.json.accounts.find((a: any) => a.id === recDstAccId);
   assert(
-    srcAfterTr.balance === 71000 && dstAfterTr.balance === 15000,
-    `定例振替精算で出金元(76,000->${srcAfterTr.balance})・入金先(10,000->${dstAfterTr.balance})が双方向同期されたことを確認`
+    srcAfterTr.balance === expectedBalanceAfterTransfer && dstAfterTr.balance === 15000,
+    `定例振替精算で出金元(${expectedBalanceAfterManualSettle}->${srcAfterTr.balance})・入金先(10,000->${dstAfterTr.balance})が双方向同期されたことを確認`
   );
 
   // テンプレート削除後も生成済み明細は保持されること
