@@ -32,7 +32,7 @@ export function AccountsTab({
   onTriggerToast,
   onRefresh,
 }: AccountsTabProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
 
   const [showAddAccountModal, setShowAddAccountModal] = useState(false);
   const [modalInitialTab, setModalInitialTab] = useState<"account" | "payment_method">("account");
@@ -336,8 +336,8 @@ export function AccountsTab({
               </div>
 
               {pm.type === "credit_card" && (() => {
-                const closingLabel = formatCreditCardDay(pm.closingDay, t.accounts.endOfMonth);
-                const withdrawalLabel = formatCreditCardDay(pm.withdrawalDay, t.accounts.endOfMonth);
+                const closingLabel = formatCreditCardDay(pm.closingDay, t.accounts.endOfMonth, t.accounts.dayUnit);
+                const withdrawalLabel = formatCreditCardDay(pm.withdrawalDay, t.accounts.endOfMonth, t.accounts.dayUnit);
                 const offsetKey = formatWithdrawalMonthOffset(pm.withdrawalMonthOffset);
                 const offsetLabel =
                   offsetKey === "当月"
@@ -345,14 +345,18 @@ export function AccountsTab({
                     : offsetKey === "翌々月"
                     ? t.accounts.monthAfterNext
                     : t.accounts.nextMonth;
+                const withdrawalDisplay = withdrawalLabel
+                  ? language === "en"
+                    ? `${offsetLabel} ${withdrawalLabel}`
+                    : `${offsetLabel}${withdrawalLabel}`
+                  : t.accounts.unsetDay;
                 return (
                   <div className="pt-2 border-t border-border/60 text-[10px] text-content-subtle flex justify-between gap-2">
                     <span>
                       {t.accounts.closingDay} {closingLabel || t.accounts.unsetDay}
                     </span>
                     <span>
-                      {t.accounts.withdrawalDay}{" "}
-                      {withdrawalLabel ? `${offsetLabel}${withdrawalLabel}` : t.accounts.unsetDay}
+                      {t.accounts.withdrawalDay} {withdrawalDisplay}
                     </span>
                   </div>
                 );

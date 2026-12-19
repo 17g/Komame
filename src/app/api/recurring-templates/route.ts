@@ -599,6 +599,14 @@ async function fetchEnrichedTemplates(
     const pm = row.paymentMethodId ? pmMap.get(row.paymentMethodId) : undefined;
     const fromAcc = row.fromAccountId ? accMap.get(row.fromAccountId) : undefined;
     const toAcc = row.toAccountId ? accMap.get(row.toAccountId) : undefined;
+    const effectiveDayOfMonth =
+      row.type === "expense" && pm?.type === "credit_card"
+        ? resolveEffectiveDayOfMonth({
+            type: "expense",
+            dayOfMonth: row.dayOfMonth,
+            paymentMethod: { type: pm.type, withdrawalDay: pm.withdrawalDay },
+          }) ?? row.dayOfMonth
+        : row.dayOfMonth;
 
     return {
       id: row.id,
@@ -617,7 +625,7 @@ async function fetchEnrichedTemplates(
       fromAccountName: fromAcc?.name ?? null,
       toAccountId: row.toAccountId,
       toAccountName: toAcc?.name ?? null,
-      dayOfMonth: row.dayOfMonth,
+      dayOfMonth: effectiveDayOfMonth,
       note: row.note,
       isActive: row.isActive,
       lastGeneratedMonth: row.lastGeneratedMonth,

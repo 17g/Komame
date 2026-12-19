@@ -2,6 +2,35 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【全体レビュー】Phase 21 完了後の全仕様整合性点検・エッジケース改修・全テスト検証
+
+### 1. 概要
+`/review` に基づき、`for_agent/` 配下の全仕様書（`00`〜`06` および `guardrails.md`）と実装コード全体を突き合わせて精査した。クレジットカード締め日・引き落とし日自由入力（Phase 21）および口座専用通帳モーダル（Phase 19.5〜19.7）に関連する3点のエッジケースを改修し、仕様書同期・型チェック・フルビルド・全14種の単体テスト・ローカル PostgreSQL（5532）＋開発サーバー（3080）上での総合 E2E テスト（全20カテゴリ）の完全合格を確認した。
+
+### 2. 変更内容 (Before / After)
+1. **クレジットカード締め日・引き落とし日表記の英語モード対応 (`src/lib/utils.ts`, `src/components/AccountsTab.tsx`, `scripts/test-payment-method-unit.ts`)**:
+   - Before: `formatCreditCardDay()` の単位表記が `"日"` 固定だったため、英語モード（`en`）時に `Closing Day: 15日` や `Withdrawal: Next month27日` のように日本語単位混在・スペース欠落が発生していた。
+   - After: `formatCreditCardDay(day, endOfMonthLabel, dayUnit)` に第3引数 `dayUnit = "日"` を追加（後方互換維持）。`AccountsTab.tsx` で `t.accounts.dayUnit` を渡し、英語モードでは `Next month 27` / `Next month End of month` のように自然な表記へ統一。単体テストに英語単位なし検証ケースを追記。
+2. **口座・決済手段登録／編集モーダルのタブ・種別切替時エラー状態クリア (`src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`)**:
+   - Before: クレジットカードの自由入力バリデーションエラー表示後、別タブ（銀行・ウォレット口座タブ）や別決済手段種別（現金・QR・引落/デビットカード）へ切り替えても前のエラーアラート・枠強調が残存していた。
+   - After: タブ切替時および決済手段種別切替時に `formError` / `closingDayError` / `withdrawalDayError` を即時クリアするよう改善。
+3. **クレジットカード引き落とし日変更時の定例支払いテンプレート一覧表示同期 (`src/app/api/recurring-templates/route.ts`, `for_agent/04_api_specifications.md`)**:
+   - Before: クレジットカード側の `withdrawalDay` を自由入力等で変更した際、月次同期処理（`runRecurringSyncInTx`）は最新設定を参照していたが、`GET /api/recurring-templates` の一覧返却（`fetchEnrichedTemplates`）はテンプレート作成時の古い `day_of_month` をそのまま返却していたため、一覧表示と実際の自動生成サイクルにズレが生じていた。
+   - After: `fetchEnrichedTemplates()` 内でクレジットカード連動の定例支出テンプレートについて `resolveEffectiveDayOfMonth()` によりカードの最新 `withdrawalDay` を実効 `dayOfMonth` として返却するよう統一し、`for_agent/04_api_specifications.md` に仕様と改訂履歴を同期追記。
+4. **既存未コミット改善の検証確認 (`src/components/AccountLedgerModal.tsx`, `src/app/page.tsx`, `for_agent/*`)**:
+   - `AccountLedgerModal.tsx` の `onTriggerToastRef` 化および閉時状態初期化、`src/app/page.tsx` の `triggerToast` メモ化（`useCallback`）、および `for_agent/` 配下仕様書・`guardrails.md` の最新化内容が仕様と完全整合していることを確認。
+
+### 3. 変更理由
+- Phase 21（クレジットカード自由入力対応）を含む全機能の仕様整合性とエッジケース耐性を高め、日英表示・モーダルUX・定例支払い連動における細部の不整合を解消するため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `src/lib/utils.ts`, `src/components/AccountsTab.tsx`, `src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`, `src/app/api/recurring-templates/route.ts`, `scripts/test-payment-method-unit.ts`, `for_agent/04_api_specifications.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: Exit Code 0
+  - `npm run build`: Exit Code 0（全26ルート Standalone 本番ビルド成功）
+  - 全14種の単体テスト (`test-csv`, `test-members`, `test-auth-session`, `test-rate-limit-csrf`, `test-categories`, `test-unit-calculator`, `test-household-approval`, `test-goals`, `test-recurring`, `test-payment-method`, `test-sidebar-layout`, `test-credit-card-schedule`, `test-account-ledger`, `test-security`): 14/14 すべて Exit Code 0
+  - ローカル PostgreSQL（ポート 5532、`npm run db:migrate` 済み）＋開発サーバー（ポート 3080）での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): 全20カテゴリ完全合格（Exit Code 0、検証後に開発サーバー停止済み）
+
 ## [2026-12-19] 【Phase 21.4】クレジットカード締め日・引き落とし日自由入力の単体テスト・総合テスト拡充 & 実画面動作検証・仕様書同期
 
 ### 1. 概要

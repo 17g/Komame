@@ -79,6 +79,9 @@ export function EditPaymentMethodModal({
 
   const handleTypeChange = (nextType: EditablePaymentMethodType) => {
     setType(nextType);
+    setFormError(null);
+    setClosingDayError(false);
+    setWithdrawalDayError(false);
     const currentAcc = accounts.find((a) => a.id === sourceAccountId);
     const isAllowed = (accType: AccountItem["type"]) => {
       if (nextType === "cash") return accType === "cash";

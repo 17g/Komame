@@ -118,8 +118,8 @@ erDiagram
 | `name` | VARCHAR(100) | NOT NULL | 決済手段名 | - |
 | `type` | VARCHAR(30) | NOT NULL | `cash`, `credit_card`, `debit_card`, `qr_code`, `direct_debit`<br>※DB内部値は維持し、UI表示名称は `debit_card` および既存 `direct_debit` を「引落・デビットカード」に統一表示 | - |
 | `source_account_id` | VARCHAR(64) | FK(accounts.id) SET NULL | 引き落とし元口座ID | - |
-| `closing_day` | INT | | 締め日 (1〜28, 99:月末) | - |
-| `withdrawal_day` | INT | | 引き落とし日 (1〜28, 99:月末) | - |
+| `closing_day` | INT | | 締め日 (1〜31, 99:月末) ※29〜31日は小の月では末日扱い | - |
+| `withdrawal_day` | INT | | 引き落とし日 (1〜31, 99:月末) ※29〜31日は小の月では末日扱い | - |
 | `withdrawal_month_offset` | INT | DEFAULT 1, NOT NULL | 引き落とし月オフセット (0:当月, 1:翌月, 2:翌々月) | - |
 | `is_active` | BOOLEAN | DEFAULT TRUE, NOT NULL | 有効フラグ | **論理削除 (falseで非表示)** |
 
@@ -234,6 +234,7 @@ erDiagram
 
 ## 4. 改訂履歴
 
+- **2026-12-19**: `payment_methods.closing_day` および `payment_methods.withdrawal_day` の許容範囲を `1〜31, 99:月末` へ拡張（自由入力対応、小の月では末日扱い）。
 - **2026-11-21**: `payment_methods.type` カラム説明に、DB内部値（`debit_card`, `direct_debit`）を維持しつつUI表示名称を「引落・デビットカード」へ統一する注記を追記。
 - **2026-11-20**: 定例支払いテンプレート管理および月次自動支払い予定明細追加機能（要件 2-8）のため、`recurring_templates` テーブル定義および `transactions.recurring_template_id` カラムを追記。
 - **2026-11-20**: `savings_goals` テーブルの定義を詳細化し、達成済み目標のアーカイブ・復元用カラム `is_archived`（`BOOLEAN DEFAULT FALSE NOT NULL`）および削除・アーカイブポリシーを追記。

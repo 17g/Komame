@@ -222,7 +222,12 @@ export function AddAccountModal({
         <div className="flex p-1 bg-app-subtle rounded-xl mb-4">
           <button
             type="button"
-            onClick={() => setActiveTab("account")}
+            onClick={() => {
+              setActiveTab("account");
+              setFormError(null);
+              setClosingDayError(false);
+              setWithdrawalDayError(false);
+            }}
             className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === "account"
                 ? "bg-app-surface text-primary shadow-xs"
@@ -234,7 +239,12 @@ export function AddAccountModal({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab("payment_method")}
+            onClick={() => {
+              setActiveTab("payment_method");
+              setFormError(null);
+              setClosingDayError(false);
+              setWithdrawalDayError(false);
+            }}
             className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === "payment_method"
                 ? "bg-app-surface text-primary shadow-xs"
@@ -331,7 +341,12 @@ export function AddAccountModal({
                   <label className="block text-xs font-bold text-content-muted mb-1">種別</label>
                   <select
                     value={pmType}
-                    onChange={(e) => setPmType(e.target.value as EditablePaymentMethodType)}
+                    onChange={(e) => {
+                      setPmType(e.target.value as EditablePaymentMethodType);
+                      setFormError(null);
+                      setClosingDayError(false);
+                      setWithdrawalDayError(false);
+                    }}
                     className="w-full px-3 py-2 bg-app-subtle border border-border rounded-lg text-xs font-medium focus:border-primary outline-none text-content-main cursor-pointer"
                   >
                     {PAYMENT_METHOD_TYPE_OPTIONS.map((opt) => (

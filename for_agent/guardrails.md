@@ -25,7 +25,7 @@
 - **ローカル開発サーバーでの動作検証の原則実施**:
   - 機能実装および API・DB・UI の変更を行った場合、型チェック（`npx tsc --noEmit`）・ビルド検証（`npm run build`）・DB不要単体テストのみで作業を完了とせず、**原則としてローカルの PostgreSQL サービス（ポート 5532）および開発サーバー（`npm run dev`、ポート 3080）を起動して動作検証（`npx tsx scripts/comprehensive-test.ts` や対象 API / ブラウザ画面での疎通確認）を必ず実施すること**。
 - **未起動時の起動・停止手順**:
-  1. ポート `5532`（PostgreSQL）がリッスンしていない場合は、`npm run db:up`（`docker compose -f docker-compose.dev.yml up -d`）で起動し、スキーマ変更や前回起動からの差分がある場合は必ず `npm run db:migrate`（初回または空DB時は `npm run db:seed`）を実行する。
+  1. ポート `5532`（PostgreSQL）および `3080`（Next.js）の疎通確認には、閉じたポートで長時間応答待ちになりやすい PowerShell の `Test-NetConnection` を使用せず、タイムアウト（1〜2秒）を設定した Node.js `net.Socket` スクリプト（`scratch/` 配下）を用いること。ポート `5532` がリッスンしていない場合は、`npm run db:up`（`docker compose -f docker-compose.dev.yml up -d`）で起動し、スキーマ変更や前回起動からの差分がある場合は必ず `npm run db:migrate`（初回または空DB時は `npm run db:seed`）を実行する。
   2. ポート `3080`（Next.js 開発サーバー）がリッスンしていない場合は、バックグラウンドプロセス（`IsDaemon: true`）として `npm run dev` を起動し、リッスン開始を確認した上で `npx tsx scripts/comprehensive-test.ts` やブラウザ/API 動作検証を実行する。なお、インメモリの認証レートリミッターが有効なため、`comprehensive-test.ts` を短時間に複数回連続実行して `429` が返った場合は開発サーバーを再起動してから再テストすること。
   3. 本作業で新規に起動したバックグラウンド開発サーバーは、検証完了後にタスク管理ツール等で適切に停止する。
 - **例外（起動不可時の取り扱い）**:
@@ -148,6 +148,7 @@
 
 ## 6. 改訂履歴
 
+- **2026-12-19**: 全体レビューに伴い、第1章1.3に Windows 環境で `Test-NetConnection` が閉ポートに対して長時間応答待ちになる問題を回避するため、タイムアウト付き Node.js `net.Socket` でポート疎通確認を行うガードレールを追記。
 - **2026-12-19**: 第1章1.1に Windows 環境での `rg` 非存在時の `Select-String` 使用ルール、および第1章1.3に `npm run db:migrate` の事前適用と連続総合テスト実行時のレートリミット対処（開発サーバー再起動）を追記。
 - **2026-12-02**: 全体レビューに伴い第3章3.5に、クレジットカード手動精算（`deductBalance: false`）のリバート時残高保護・監査ログ時系列走査および `scheduledWithdrawalDate` 未設定明細のフォールバック突合ガードレールを追記。
 - **2026-11-20**: 全体レビューに伴い第3章3.5「定例支払い精算と 24時間リバート時の二重返戻・二重加算防止」ガードレールを追記。

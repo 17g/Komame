@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -158,9 +158,22 @@ export function AccountLedgerModal({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [manualReloadSeq, setManualReloadSeq] = useState<number>(0);
 
-  // ダイアログ開閉・対象口座変更時に表示月（当月）・並び順・アコーディオン展開状態を初期化
+  // 親の再レンダリングで onTriggerToast 参照が変化しても不要な再取得やエラー時ループを起こさないよう Ref 経由で保持
+  const onTriggerToastRef = useRef(onTriggerToast);
   useEffect(() => {
-    if (!isOpen || !account?.id) return;
+    onTriggerToastRef.current = onTriggerToast;
+  }, [onTriggerToast]);
+
+  // ダイアログ閉時および対象口座変更時に表示月（当月）・並び順・アコーディオン展開状態を初期化
+  useEffect(() => {
+    if (!isOpen) {
+      setSelectedMonth(getCurrentJstYearMonth());
+      setSortOrder("asc");
+      setExpandedKeys({});
+      setErrorMessage(null);
+      return;
+    }
+    if (!account?.id) return;
     setSelectedMonth(getCurrentJstYearMonth());
     setSortOrder("asc");
     setExpandedKeys({});
@@ -205,7 +218,7 @@ export function AccountLedgerModal({
           const errMsg =
             data && typeof data.error === "string" ? data.error : lt.fetchError;
           setErrorMessage(errMsg);
-          onTriggerToast?.(errMsg);
+          onTriggerToastRef.current?.(errMsg);
           return;
         }
 
@@ -229,7 +242,7 @@ export function AccountLedgerModal({
       active = false;
       controller.abort();
     };
-  }, [isOpen, account?.id, selectedMonth, refreshKey, manualReloadSeq, lt.fetchError, onTriggerToast]);
+  }, [isOpen, account?.id, selectedMonth, refreshKey, manualReloadSeq, lt.fetchError]);
 
   const handleChangeMonth = useCallback((nextMonth: string) => {
     setSelectedMonth(nextMonth);

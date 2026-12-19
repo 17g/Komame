@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { Header } from "@/components/Header";
 import { Sidebar } from "@/components/Sidebar";
 import { BottomNav, TabType } from "@/components/BottomNav";
@@ -118,10 +118,10 @@ export default function Home() {
   const [authErrorStatus, setAuthErrorStatus] = useState<number | null>(null);
   const [authInfoMessage, setAuthInfoMessage] = useState("");
 
-  const triggerToast = (msg: string) => {
+  const triggerToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setIsToastOpen(true);
-  };
+  }, []);
 
   // セッション確認
   const checkSession = async () => {

@@ -269,6 +269,10 @@ assert(
 assert(formatCreditCardDay(1) === "1日", 'formatCreditCardDay(1) === "1日"');
 assert(formatCreditCardDay(25) === "25日", 'formatCreditCardDay(25) === "25日"');
 assert(formatCreditCardDay(31) === "31日", 'formatCreditCardDay(31) === "31日"');
+assert(
+  formatCreditCardDay(27, "End of month", "") === "27",
+  'formatCreditCardDay(27, "End of month", "") === "27" (英語モード単位なし)'
+);
 assert(formatCreditCardDay(null) === "", 'formatCreditCardDay(null) === ""');
 assert(formatCreditCardDay(0) === "", 'formatCreditCardDay(0) === ""');
 assert(formatCreditCardDay(32) === "", 'formatCreditCardDay(32) === ""');

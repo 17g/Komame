@@ -383,11 +383,12 @@ export function parseValidWithdrawalMonthOffset(
 
 /**
  * クレジットカードの締め日・引き落とし日をUI表示用文字列にフォーマットする。
- * 99 -> "月末"（カスタマイズ可）、1〜31 -> "◯日"、それ以外 -> ""
+ * 99 -> "月末"（カスタマイズ可）、1〜31 -> "◯日"（dayUnitカスタマイズ可）、それ以外 -> ""
  */
 export function formatCreditCardDay(
   day?: number | null,
-  endOfMonthLabel: string = "月末"
+  endOfMonthLabel: string = "月末",
+  dayUnit: string = "日"
 ): string {
   if (day === CREDIT_CARD_END_OF_MONTH) {
     return endOfMonthLabel;
@@ -398,7 +399,7 @@ export function formatCreditCardDay(
     day >= CREDIT_CARD_MIN_DAY &&
     day <= CREDIT_CARD_MAX_DAY
   ) {
-    return `${day}日`;
+    return `${day}${dayUnit}`;
   }
   return "";
 }

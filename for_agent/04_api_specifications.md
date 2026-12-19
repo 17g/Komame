@@ -98,10 +98,15 @@
 - **ボディ**:
   - 口座登録: `{ "actionType": "account", "name": "...", "type": "bank", "balance": 100000, "icon": "🏛️", "color": "#2E7D32" }`
   - 決済手段: `{ "actionType": "payment_method", "name": "...", "type": "credit_card", "sourceAccountId": "acc_xxx", "closingDay": 99, "withdrawalDay": 27, "withdrawalMonthOffset": 1 }`（`type` 内部値は `credit_card` / `qr_code` / `debit_card` / `cash` および既存互換の `direct_debit` を維持。UI上の「引落・デビットカード」は `debit_card` を送信する）
+  - **クレジットカード決済日バリデーション (`type === "credit_card"`)**:
+    - `closingDay` および `withdrawalDay`: `1〜31` の整数、または `99`（月末）を受け付ける（自由入力による任意日指定対応）。範囲外・小数・不正な値の場合は `400 Bad Request` を返却する。
+    - `withdrawalMonthOffset`: `0`（当月）、`1`（翌月）、`2`（翌々月）の整数を受け付ける（未指定時はデフォルト `1`）。
+    - 引き落とし予定日算出（`calculateWithdrawalDate`）において `29〜31` 日が指定された場合、2月等の該当日のない小の月ではその月の末日（`Math.min(day, lastDayOfMonth)`）に丸めて算出する。
   - 資金色分け: `{ "actionType": "reservation", "accountId": "acc_xxx", "name": "車検費用", "amount": 50000, "color": "#E6A15C", "note": "..." }`
 
 ### 2.3 `PUT /api/accounts`
 - 口座、決済手段、資金色分けの更新（`actionType`: `account` | `reservation` | `payment_method`）。
+- 決済手段更新（`actionType === "payment_method"`）かつ `type === "credit_card"` の場合も `POST /api/accounts` と同様に `closingDay` / `withdrawalDay`（`1〜31` または `99`: 月末）および `withdrawalMonthOffset`（`0` / `1` / `2`）の整数・範囲バリデーションを実施する。
 
 ### 2.4 `DELETE /api/accounts?id=...&actionType=...`
 - 口座・決済手段: 論理削除 (`isActive = false`)。
@@ -680,7 +685,7 @@
 本エンドポイント群は、ログイン中世帯の全メンバー（`Household Admin` および `Household Member`）が利用可能。
 
 ### 11.1 `GET /api/recurring-templates`
-- **概要**: 定例支払いテンプレート一覧の取得。オプション（`autoSync=true`）指定時は、取得前に現在日時基準での月次支払い予定明細の自動追加および支払日到来分の自動口座残高精算を冪等に実行する。
+- **概要**: 定例支払いテンプレート一覧の取得。オプション（`autoSync=true`）指定時は、取得前に現在日時基準での月次支払い予定明細の自動追加および支払日到来分の自動口座残高精算を冪等に実行する。クレジットカード連動の定例支出テンプレートは、カード側の引き落とし日変更に追従して最新の `payment_methods.withdrawal_day` を実効 `dayOfMonth` として返却する。
 - **クエリパラメータ**:
   - `autoSync?: "true"`: `"true"` の場合、有効なテンプレート（`isActive === true`）の月次サイクル自動生成および支払予定日到来済み未精算明細の精算処理をトランザクション内で実行したうえで最新一覧を返却。
 - **レスポンス (200 OK)**:
@@ -786,6 +791,8 @@
 ---
 
 ## 改訂履歴
+- **2026-12-19**: 全体レビューに伴い、第11章 `11.1 GET /api/recurring-templates` にクレジットカード連動テンプレートの `dayOfMonth` を最新カード設定（`withdrawal_day`）から動的解決して返却する仕様を追記。
+- **2026-12-19**: 第2章 `2.2 POST /api/accounts` および `2.3 PUT /api/accounts` に、クレジットカード決済手段の `closingDay` / `withdrawalDay`（`1〜31` または `99`: 月末）および `withdrawalMonthOffset`（`0`/`1`/`2`）バリデーション仕様と、小の月における末日丸め仕様を追記。
 - **2026-12-02**: 全体レビューに伴い、第3章 `3.6 POST /api/transactions/settle` に `scheduledWithdrawalDate` 未設定明細のフォールバック算出日突合仕様を追記し、第11章 `11.2 action: "sync"` 本文へ引き落とし予定日到来済みクレジットカード支出明細の自動口座残高精算仕様を同期反映。
 - **2026-12-02**: 第3章に `3.6 POST /api/transactions/settle`（クレジットカード引き落とし手動確定精算API：カード単位・引き落とし予定日単位・残高減額有無切替・監査ログ＆24時間リバート連動）を追記し、`/api/recurring-templates` 自動同期に引き落とし予定日到来済みクレカ支出明細の自動精算を追加。
 - **2026-12-02**: 第2章に `2.5 GET /api/accounts/ledger`（口座・ウォレット別出納・通帳ビュー取得API：紐付け決済手段＆資金フロー串刺し抽出、クレカ引き落とし日×カード／即時決済・収入・振替の同日×決済手段・フロー種別ごとの1行合計集約、個別明細内訳返却、現在残高起点逆算による差引残高および予定見込み残高算出）を追記。
