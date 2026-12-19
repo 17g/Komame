@@ -41,9 +41,10 @@ export function calculateWithdrawalDate(
     txDay = txDate.getDate();
   }
 
-  // 月末判定
+  // 月末・小の月丸め判定 (29〜31日指定時はその月の末日に丸める)
   const lastDayOfTxMonth = new Date(txYear, txMonth + 1, 0).getDate();
-  const effectiveClosingDay = closingDay === 99 ? lastDayOfTxMonth : closingDay;
+  const effectiveClosingDay =
+    closingDay === 99 ? lastDayOfTxMonth : Math.min(closingDay, lastDayOfTxMonth);
 
   // 締め日を過ぎていればさらに翌月扱い
   let targetMonthOffset = monthOffset;
@@ -292,6 +293,129 @@ export function getPaymentMethodTypeLabel(type?: string | null): string {
       return "現金";
     default:
       return "現金";
+  }
+}
+
+// =========================================================================
+// クレジットカード締め日・引き落とし日 バリデーション・選択肢・表記ヘルパー
+// (要件 8, 10 / API 2.2, 2.3 / UI仕様 5.3)
+// =========================================================================
+
+export const CREDIT_CARD_END_OF_MONTH = 99;
+export const CREDIT_CARD_MIN_DAY = 1;
+export const CREDIT_CARD_MAX_DAY = 31;
+
+export type CreditCardMonthOffset = 0 | 1 | 2;
+
+export interface CreditCardOption<T extends number = number> {
+  value: T;
+  label: string;
+}
+
+/** 締め日プリセット選択肢（登録・編集モーダル共通） */
+export const CREDIT_CARD_CLOSING_DAY_OPTIONS: ReadonlyArray<CreditCardOption> = [
+  { value: 99, label: "月末" },
+  { value: 10, label: "10日" },
+  { value: 15, label: "15日" },
+  { value: 20, label: "20日" },
+];
+
+/** 引き落とし日プリセット選択肢（登録・編集モーダル共通） */
+export const CREDIT_CARD_WITHDRAWAL_DAY_OPTIONS: ReadonlyArray<CreditCardOption> = [
+  { value: 27, label: "27日" },
+  { value: 10, label: "10日" },
+  { value: 26, label: "26日" },
+  { value: 4, label: "4日" },
+  { value: 99, label: "月末" },
+];
+
+/** 引き落とし月オフセット選択肢（登録・編集モーダル共通） */
+export const CREDIT_CARD_MONTH_OFFSET_OPTIONS: ReadonlyArray<
+  CreditCardOption<CreditCardMonthOffset>
+> = [
+  { value: 1, label: "翌月" },
+  { value: 2, label: "翌々月" },
+  { value: 0, label: "当月" },
+];
+
+function parseStrictNonNegativeInt(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const num = Number(trimmed);
+    return Number.isSafeInteger(num) ? num : null;
+  }
+  return null;
+}
+
+/**
+ * クレジットカードの締め日・引き落とし日を厳格に検証・パースする。
+ * 1〜31 の整数、または 99（月末）のみ許容し、それ以外は null を返す。
+ */
+export function parseValidCreditCardDay(value: unknown): number | null {
+  const num = parseStrictNonNegativeInt(value);
+  if (num === null) return null;
+  if (
+    (num >= CREDIT_CARD_MIN_DAY && num <= CREDIT_CARD_MAX_DAY) ||
+    num === CREDIT_CARD_END_OF_MONTH
+  ) {
+    return num;
+  }
+  return null;
+}
+
+/**
+ * クレジットカードの引き落とし月オフセットを厳格に検証・パースする。
+ * 0（当月） / 1（翌月） / 2（翌々月）の整数のみ許容し、それ以外は null を返す。
+ */
+export function parseValidWithdrawalMonthOffset(
+  value: unknown
+): CreditCardMonthOffset | null {
+  const num = parseStrictNonNegativeInt(value);
+  if (num === 0 || num === 1 || num === 2) {
+    return num;
+  }
+  return null;
+}
+
+/**
+ * クレジットカードの締め日・引き落とし日をUI表示用文字列にフォーマットする。
+ * 99 -> "月末"（カスタマイズ可）、1〜31 -> "◯日"、それ以外 -> ""
+ */
+export function formatCreditCardDay(
+  day?: number | null,
+  endOfMonthLabel: string = "月末"
+): string {
+  if (day === CREDIT_CARD_END_OF_MONTH) {
+    return endOfMonthLabel;
+  }
+  if (
+    typeof day === "number" &&
+    Number.isInteger(day) &&
+    day >= CREDIT_CARD_MIN_DAY &&
+    day <= CREDIT_CARD_MAX_DAY
+  ) {
+    return `${day}日`;
+  }
+  return "";
+}
+
+/**
+ * クレジットカードの引き落とし月オフセットをUI表示用文字列にフォーマットする。
+ * 0 -> "当月", 1 -> "翌月", 2 -> "翌々月"（未指定・その他は "翌月"）
+ */
+export function formatWithdrawalMonthOffset(offset?: number | null): string {
+  switch (offset) {
+    case 0:
+      return "当月";
+    case 2:
+      return "翌々月";
+    case 1:
+    default:
+      return "翌月";
   }
 }
 

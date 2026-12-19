@@ -2,6 +2,65 @@
 
 本ファイルは、AIエージェントによる作業内容、変更理由、および影響範囲を記録する変更履歴です。
 
+## [2026-12-19] 【Phase 21.1】クレジットカード締め日・引き落とし日バリデーション・算出・表記ヘルパーの実装
+
+### 1. 概要
+`Plan.md` Phase 21.1 に基づき、`src/lib/utils.ts` にクレジットカードの締め日・引き落とし日・引き落とし月オフセットの厳格なバリデーション／パース関数、小の月末日丸め処理を統一した `calculateWithdrawalDate()`、登録・編集モーダル共通のプリセット選択肢定数、および UI 表示用フォーマットヘルパーを実装した。
+
+### 2. 変更内容 (Before / After)
+1. **締め日の小の月丸め統一 (`src/lib/utils.ts` / `calculateWithdrawalDate`)**:
+   - Before: `closingDay` の実効日算出が `closingDay === 99 ? lastDayOfTxMonth : closingDay` のみで、`29〜31` 日指定時の小の月での末日丸めが引き落とし日側（`Math.min(withdrawalDay, lastDayOfTargetMonth)`）と非統一だった。
+   - After: `closingDay === 99 ? lastDayOfTxMonth : Math.min(closingDay, lastDayOfTxMonth)` へ統一し、2月や30日の月で `29〜31` 日を指定した場合も末日扱いとなるよう明確化した。
+2. **バリデーション・パース関数 & 共通プリセット定数 & 表記ヘルパー追加 (`src/lib/utils.ts`)**:
+   - Before: 締め日・引き落とし日・月オフセットの厳格な入力検証ヘルパー、共通選択肢定数、および `99`→「月末」・オフセット→「当月/翌月/翌々月」の統一フォーマット関数が存在しなかった。
+   - After:
+     - 定数: `CREDIT_CARD_END_OF_MONTH` (99), `CREDIT_CARD_MIN_DAY` (1), `CREDIT_CARD_MAX_DAY` (31), `CREDIT_CARD_CLOSING_DAY_OPTIONS` (`99, 10, 15, 20`), `CREDIT_CARD_WITHDRAWAL_DAY_OPTIONS` (`27, 10, 26, 4, 99`), `CREDIT_CARD_MONTH_OFFSET_OPTIONS` (`1: 翌月, 2: 翌々月, 0: 当月`)
+     - 検証・パース: `parseValidCreditCardDay(value)`（`1〜31` の整数または `99` のみ許容）、`parseValidWithdrawalMonthOffset(value)`（`0 | 1 | 2` の整数のみ許容）
+     - 表記フォーマット: `formatCreditCardDay(day, endOfMonthLabel = "月末")`、`formatWithdrawalMonthOffset(offset)`
+
+### 3. 変更理由
+- クレジットカード締め日・引き落とし日の自由入力対応（Phase 21）にあたり、API バリデーション・日付計算・UI 選択肢および表記の単一情報源（SSOT）を `src/lib/utils.ts` に集約し、モーダル間の重複定義や小の月丸め不整合を防ぐため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `src/lib/utils.ts`, `Plan.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: Exit Code 0
+  - `npm run build`: Exit Code 0（全26ルート Standalone 本番ビルド成功）
+  - `npx tsx scripts/test-security-unit.ts`: Exit Code 0（`raw.unsafe` 0件）
+  - `npx tsx scripts/test-payment-method-unit.ts`: Exit Code 0
+  - `npx tsx scripts/test-credit-card-schedule-unit.ts`: Exit Code 0
+  - 新規ヘルパー用スクラッチ検証（`parseValidCreditCardDay`, `parseValidWithdrawalMonthOffset`, `calculateWithdrawalDate` の29〜31日小の月末日丸め, プリセット定数, フォーマット関数）: 全件合格（Exit Code 0）
+  - ローカル PostgreSQL（ポート 5532）＋開発サーバー（ポート 3080）上での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): 全19カテゴリ完全合格（Exit Code 0、検証後に開発サーバー停止済み）
+
+## [2026-12-19] 【全体レビュー】仕様整合性点検・通帳モーダル再取得エッジケース改修・仕様書最新化・全テスト検証
+
+### 1. 概要
+`/review` に基づき、`for_agent/` 配下の全仕様書と実装コード全体の整合性・エッジケースを点検し、通帳モーダル（`AccountLedgerModal.tsx`）およびルートページ（`src/app/page.tsx`）におけるコールバック参照変化による再取得・エラー時ループの潜在リスクと再オープン時の不要リクエストを改修した。また、`for_agent/00_system_overview.md`・`for_agent/06_operation_and_testing_guide.md`・`for_agent/guardrails.md` を最新状態へ同期し、型チェック・本番ビルド・全14本の単体テスト・ローカルDB＆開発サーバーでの総合テスト（全19カテゴリ）・Playwright 実画面検証をすべて通過させた。
+
+### 2. 変更内容 (Before / After)
+1. **通帳モーダルの再取得エッジケース・再オープン時不要リクエスト改修 (`src/components/AccountLedgerModal.tsx`, `src/app/page.tsx`)**:
+   - Before: `src/app/page.tsx` の `triggerToast` が毎レンダリングで再生成される関数であり、`AccountLedgerModal.tsx` のデータ取得 `useEffect` 依存配列に `onTriggerToast` が含まれていたため、API エラー時のトースト通知による親再レンダリングで無限再取得ループとなるリスク、およびトースト閉じ・通知開閉のたびに不要な `/api/accounts/ledger` 再取得が発生する懸念があった。また、モーダル閉時に `selectedMonth` を初期化していなかったため、前月等を表示して閉じた後に再オープンすると旧月の先行フェッチが発生していた。
+   - After:
+     - `AccountLedgerModal.tsx` で `onTriggerToast` を `useRef`（`onTriggerToastRef`）経由で参照し、`useEffect` 依存配列から除外。さらに `!isOpen` 時点でも表示月・並び順・アコーディオン展開状態・エラー状態を初期化するよう改修。
+     - `src/app/page.tsx` の `triggerToast` を `useCallback(..., [])` でメモ化。
+2. **仕様書およびガードレールの最新化 (`for_agent/00_system_overview.md`, `for_agent/06_operation_and_testing_guide.md`, `for_agent/guardrails.md`)**:
+   - `for_agent/00_system_overview.md`: 第2章の口座・ウォレット別出納（通帳ビュー）記述を「口座一覧の行クリック起動専用モーダルダイアログ・鉛筆ボタン編集分離」へ同期し、改訂履歴を追記。
+   - `for_agent/06_operation_and_testing_guide.md`: 改訂履歴に Phase 19.7 の単体テスト構成更新・総合テスト安定化を追記。
+   - `for_agent/guardrails.md`: 第1章1.3に Windows 環境で `Test-NetConnection` が閉ポートに対して長時間応答待ちになる問題の回避策（タイムアウト付き Node.js `net.Socket` 確認）を追記。
+
+### 3. 変更理由
+- 全体レビューで検知したエッジケース（エラー時無限再取得リスクおよび再オープン時冗長フェッチ）を未然に解消し、完了済み仕様と仕様書全体の記述を完全に同期させるため。
+
+### 4. 影響範囲・検証結果
+- 更新ファイル: `src/components/AccountLedgerModal.tsx`, `src/app/page.tsx`, `for_agent/00_system_overview.md`, `for_agent/06_operation_and_testing_guide.md`, `for_agent/guardrails.md`, `AICHANGELOG.md`
+- 検証結果:
+  - `npx tsc --noEmit`: Exit Code 0
+  - `npm run build`: Exit Code 0（全26ルート Standalone 本番ビルド成功）
+  - 全単体テストスイート（14/14本すべて Exit Code 0）: `test-csv-unit.ts`, `test-members-unit.ts`, `test-auth-session-unit.ts`, `test-rate-limit-csrf.ts`, `test-categories-unit.ts`, `test-unit-calculator.ts`, `test-household-approval-unit.ts`, `test-goals-unit.ts`, `test-recurring-unit.ts`, `test-payment-method-unit.ts`, `test-sidebar-layout-unit.ts`, `test-credit-card-schedule-unit.ts`, `test-account-ledger-unit.ts`, `test-security-unit.ts`（`src/` 72ファイル中 `raw.unsafe` 0件）
+  - ローカル PostgreSQL（5532）＋開発サーバー（3080）上での総合 E2E テスト (`npx tsx scripts/comprehensive-test.ts`): 全19カテゴリ完全合格（Exit Code 0）
+  - Playwright 実画面 UI 検証: 前月切替→Escape閉じ→再オープン時に当月（`2026-12`）リクエストが1回のみ発行されること、鉛筆編集ボタンで `EditAccountModal` のみ開くこと、コンソール/ページ/5xxエラー 0件を確認（検証後、開発サーバー停止済み）。
+- 備考（次期未着手タスク）: 作業ツリーに存在する `Plan.md` Phase 21（`21.1`〜`21.4`）および `for_agent/01, 03, 04, 05` の未ステージ仕様追記（クレジットカード締め日・引き落とし日の自由入力対応およびカード一覧表記補正）は未実装の次期計画として保持。
+
 ## [2026-12-19] 【Phase 19.7】口座通帳モーダル構成向け単体テスト更新 & 総合テスト安定化・実画面検証
 
 ### 1. 概要

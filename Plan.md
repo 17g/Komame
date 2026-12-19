@@ -26,6 +26,7 @@
 - [x] Phase 18: クレジットカード月毎引き落とし予定額・累積残高ベース過不足チェックの実装（要件 9 / UI仕様 5）
 - [x] Phase 19: 口座・ウォレット別出納（通帳ビュー）機能の実装（要件 12 / API 2.5 / UI仕様 5.2）
 - [x] Phase 20: クレジットカード引き落とし自動精算 & 手動確定精算機能の実装（要件 9 / API 3.6）
+- [ ] Phase 21: クレジットカード締め日・引き落とし日の自由入力対応 & 決済手段カード表記補正（要件 8, 10 / API 2.2, 2.3 / UI仕様 5.3）
 
 
 ---
@@ -514,6 +515,28 @@
   - 月毎引き落とし予定一覧の各月行に「精算確定」ボタン、カード下部に「引き落とし確定」ボタンを追加し、残高反映モード選択（減額あり／減額なし）付きの確認モーダルを実装。
 - [x] **20.4 単体テスト・ビルド検証・ローカルDB＆開発サーバー動作検証・変更履歴記録**:
   - `scripts/test-recurring-unit.ts` に `isDueForCreditCardAutoSettlement` および手動精算API・リバート整合性テストを追加し、`npx tsc --noEmit`・`npm run build`・`test-security-unit.ts`・ローカルDB/開発サーバー上での総合検証および `AICHANGELOG.md` 記録を実施する。
+
+---
+
+## Phase 21: クレジットカード締め日・引き落とし日の自由入力対応 & 決済手段カード表記補正（要件 8, 10 / API 2.2, 2.3 / UI仕様 5.3）
+
+- [x] **21.1 クレジットカード締め日・引き落とし日バリデーション・算出・表記ヘルパーの実装 (`src/lib/utils.ts`)**:
+  - `parseValidCreditCardDay(value)`（`1〜31` の整数または `99`:月末 のみ許容）および `parseValidWithdrawalMonthOffset(value)`（`0 | 1 | 2` の整数のみ許容）を追加する。
+  - `calculateWithdrawalDate()` における締め日の小の月丸め（`closingDay === 99 ? lastDayOfTxMonth : Math.min(closingDay, lastDayOfTxMonth)`）を統一し、`29〜31` 日指定時の小の月での末日扱いを明確化する。
+  - 締め日・引き落とし日のプリセット選択肢定数（締め日: `99, 10, 15, 20`、引き落とし日: `27, 10, 26, 4, 99`）およびUI表示用フォーマットヘルパー（`99`→「月末」、`1〜31`→「◯日」、月オフセット `0/1/2`→「当月/翌月/翌々月」）を実装し、登録・編集モーダル間の選択肢定義重複を解消する。
+
+- [ ] **21.2 決済手段登録・更新 API のクレジットカード日付バリデーション強化 (`src/app/api/accounts/route.ts`)**:
+  - `POST /api/accounts` および `PUT /api/accounts` において、`actionType === "payment_method"` かつ `type === "credit_card"` の場合に `closingDay` / `withdrawalDay`（`1〜31` または `99`）および `withdrawalMonthOffset`（`0 | 1 | 2`）を検証し、範囲外・小数・不正値の場合は `400 Bad Request` を返却するよう実装する。
+
+- [ ] **21.3 ハイブリッド入力UIコンポーネント化・登録/編集モーダル・カード一覧表記の更新 (`src/components/CreditCardDayField.tsx`, `src/components/AddAccountModal.tsx`, `src/components/EditPaymentMethodModal.tsx`, `src/components/AccountsTab.tsx`, `src/lib/i18n.ts`)**:
+  - `src/components/CreditCardDayField.tsx`（または共通日付設定フィールド）を新規作成し、プルダウン選択肢（よく使う日＋月末＋「自由入力」）と「自由入力」選択時の数値入力欄（`type="number"` / `inputMode="numeric"`, `min={1}`, `max={31}`）連動、既存値がプリセット外の場合の自動「自由入力」モード初期表示、および入力中のモード維持を実現する。
+  - `src/components/AddAccountModal.tsx` および `src/components/EditPaymentMethodModal.tsx` に共通入力UIを組み込み、選択肢の統一・送信時 `1〜31` 整数範囲バリデーション（エラー表示で保存防止）・小の月末日丸めのヘルプ案内を実装する。
+  - `src/components/AccountsTab.tsx`（および `src/lib/i18n.ts`）の決済手段カード下部表記を補正し、`closingDay === 99` / `withdrawalDay === 99` の「月末」表示および `withdrawalMonthOffset`（当月／翌月／翌々月）連動表示に対応する。
+
+- [ ] **21.4 単体テスト拡充・総合テスト・実画面動作検証・仕様書同期・変更履歴記録 (`scripts/test-payment-method-unit.ts`, `scripts/comprehensive-test.ts`, `for_agent/06_operation_and_testing_guide.md`, `AICHANGELOG.md`)**:
+  - `scripts/test-payment-method-unit.ts` に `parseValidCreditCardDay` / `parseValidWithdrawalMonthOffset` の境界値・異常系テスト、`calculateWithdrawalDate` の 29〜31日小の月末日丸めテスト、表示フォーマット検証、および UI 共通部品の静的検査を追加・実行する。
+  - `scripts/comprehensive-test.ts` に任意日（例: `25日` や `31日`）での決済手段登録・更新および不正値（`0`, `32`）`400` 拒否検証を追加する。
+  - `npx tsc --noEmit`、`npm run build`、`npx tsx scripts/test-payment-method-unit.ts`、`npx tsx scripts/test-security-unit.ts`、およびローカル PostgreSQL (5532) & 開発サーバー (3080) での `comprehensive-test.ts`・実画面動作検証（登録・編集モーダルの自由入力・カード表記）を実施し、`for_agent/06_operation_and_testing_guide.md` と `AICHANGELOG.md` を更新して Git コミットを行う。
 
 
 
